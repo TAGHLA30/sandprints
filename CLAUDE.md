@@ -45,11 +45,21 @@ browser APIs).
   Tapping a tile next to the camel moves it (swipe and arrow keys also work). The only
   hint text is "Tap next to 🐪".
 - **End card:** `🐪 Sandprints #12 · 💧5 left · 14 steps` (or `☠️ … lost in the sand at
-  step 9`), the route %, today's deaths and wins, a "Comment my result" button
+step 9`), the route %, today's deaths and wins, a "Comment my result" button
   (the server builds the text and posts as the user), and a Copy button.
 - Moderators see a "Reset my day" button for testing. The server checks mod status.
-- Style: warm Mauritanian desert colours. Night `#0f1a3a`, sand `#e9c48a`,
-  dune `#d98b4a`, orange `#e0662b`.
+- Style: one warm flat illustration style, original SVG only (no emojis in the UI;
+  the shareable result text may still use emojis). Palette: night `#0f1a3a`, sand
+  `#e9c48a`, dune `#d98b4a`, orange `#e0662b`. Reference images are in `design-refs/`
+  (git-ignored) and are inspiration only: flat dunes, a top-down oasis, golden stars
+  on a night sky, Chinguetti stone tower, sunset caravan.
+- Art: `src/client/art.tsx` (icons, tiles, caravan sprites), `board.tsx` (the SVG board
+  with fog, glowing reachable tiles and the caravan), `backdrop.tsx` (page background).
+  Tiles are 100×148 SVG units (tall cells fill a phone screen). The caravan is a guide
+  plus 3 camels that follow the path tile by tile (CSS transitions + walk animation).
+- Onboarding: glowing/pulsing reachable tiles, an animated hand with "Tap to walk" at
+  step 0, and a one-time "Reach the oasis before your water runs out" card
+  (remembered in localStorage).
 
 ## Code map
 
@@ -63,16 +73,16 @@ browser APIs).
 
 ## Redis keys (`d` = day number)
 
-| Key | Type | Meaning |
-| --- | --- | --- |
-| `d:{d}:run:{userId}` | string (JSON `Run`) | the player's run today |
-| `d:{d}:steps` | hash tile → count | players who walked each tile (once per player) |
-| `d:{d}:deaths` | hash tile → count | where caravans died |
-| `d:{d}:wells` | hash `{tile}:visits` / `{tile}:dry` → count | well discoveries |
-| `d:{d}:routes` | hash route → count | finished runs per route |
-| `d:{d}:stats` | hash `finished` / `crossed` / `died` → count | totals (splash shows `crossed`) |
-| `d:{d}:commented` | hash userId → 1 | at most one result comment per player |
-| `post:{postId}:day` | string | which day a post plays |
+| Key                  | Type                                         | Meaning                                        |
+| -------------------- | -------------------------------------------- | ---------------------------------------------- |
+| `d:{d}:run:{userId}` | string (JSON `Run`)                          | the player's run today                         |
+| `d:{d}:steps`        | hash tile → count                            | players who walked each tile (once per player) |
+| `d:{d}:deaths`       | hash tile → count                            | where caravans died                            |
+| `d:{d}:wells`        | hash `{tile}:visits` / `{tile}:dry` → count  | well discoveries                               |
+| `d:{d}:routes`       | hash route → count                           | finished runs per route                        |
+| `d:{d}:stats`        | hash `finished` / `crossed` / `died` → count | totals (splash shows `crossed`)                |
+| `d:{d}:commented`    | hash userId → 1                              | at most one result comment per player          |
+| `post:{postId}:day`  | string                                       | which day a post plays                         |
 
 ## Workflow
 

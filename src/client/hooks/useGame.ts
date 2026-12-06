@@ -11,8 +11,8 @@ type Note = { text: string; id: number };
 
 const NOTES: Record<MoveResponse['event'], string | null> = {
   step: null,
-  'well-water': '+4 💧 The well has water!',
-  'well-dry': '🏜️ Dry well...',
+  'well-water': '+4 water!',
+  'well-dry': 'Dry well...',
   'well-empty': 'You drank here before',
   won: null,
   died: null,
