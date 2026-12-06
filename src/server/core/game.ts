@@ -9,9 +9,12 @@ import type {
 } from '../../shared/api';
 import {
   TILE_COUNT,
+  finishOps,
   generateMap,
+  pathKinds,
   resultLine,
   routeSignature,
+  shareText,
   visibleTiles,
 } from '../../shared/puzzle';
 import type { DayMap, Run, RunStatus } from '../../shared/puzzle';
@@ -107,34 +110,17 @@ export const saveRun = async (userId: string, run: Run) => {
 
 // ---------- community aggregates ----------
 
-const uniqueTiles = (run: Run): number[] => [...new Set(run.path)];
-
 /**
  * Add (+1) or remove (-1) a finished run from the community numbers.
  * Used when a run ends and when a moderator resets their day.
  */
 const applyAggregates = async (map: DayMap, run: Run, sign: 1 | -1) => {
   const day = run.day;
-  const route = routeSignature(map, run);
-  await Promise.all([
-    ...uniqueTiles(run).map((t) =>
-      redis.hIncrBy(key.steps(day), String(t), sign)
-    ),
-    ...run.wellsVisited.map((t) =>
-      redis.hIncrBy(key.wells(day), `${t}:visits`, sign)
-    ),
-    ...run.dryWells.map((t) => redis.hIncrBy(key.wells(day), `${t}:dry`, sign)),
-    redis.hIncrBy(key.routes(day), route, sign),
-    redis.hIncrBy(key.stats(day), 'finished', sign),
-    redis.hIncrBy(
-      key.stats(day),
-      run.status === 'won' ? 'crossed' : 'died',
-      sign
-    ),
-    ...(run.status === 'dead'
-      ? [redis.hIncrBy(key.deaths(day), String(run.pos), sign)]
-      : []),
-  ]);
+  await Promise.all(
+    finishOps(map, run).map((op) =>
+      redis.hIncrBy(key[op.hash](day), op.field, sign)
+    )
+  );
   await Promise.all(
     [key.steps, key.wells, key.routes, key.stats, key.deaths].map((k) =>
       redis.expire(k(day), KEEP_SECONDS)
@@ -215,10 +201,13 @@ export const buildResult = async (
   const routes = await redis.hGetAll(key.routes(run.day));
   const same = Math.max(1, num(routes[route]));
   const total = Math.max(same, community.finished);
+  const routePct = Math.round((same / total) * 100);
   return {
     line: resultLine(run),
     route,
-    routePct: Math.round((same / total) * 100),
+    routePct,
+    steps: pathKinds(map, run),
+    share: shareText(map, run, routePct),
   };
 };
 
@@ -240,20 +229,16 @@ export const buildGame = async (
       redis.hGet(key.commented(day), userId),
     ]);
 
-  const wells: WellStat[] = map.wells
-    .filter((t) => visible.has(t))
-    .map((tile) => {
-      const visits = num(wellHash[`${tile}:visits`]);
-      const dry = num(wellHash[`${tile}:dry`]);
-      return {
-        tile,
-        visits,
-        dryPct:
-          visits > 0
-            ? Math.round((Math.min(dry, visits) / visits) * 100)
-            : null,
-      };
-    });
+  const wells: WellStat[] = map.wells.map((tile) => {
+    const visits = num(wellHash[`${tile}:visits`]);
+    const dry = num(wellHash[`${tile}:dry`]);
+    return {
+      tile,
+      visits,
+      dryPct:
+        visits > 0 ? Math.round((Math.min(dry, visits) / visits) * 100) : null,
+    };
+  });
 
   const runView: RunView = {
     pos: run.pos,
@@ -274,6 +259,7 @@ export const buildGame = async (
     footprints: toCounts(steps),
     deaths: toCounts(deaths),
     wells,
+    subreddit: context.subredditName ?? '',
     community,
     result: await buildResult(map, run, community),
     commented: commented === '1',

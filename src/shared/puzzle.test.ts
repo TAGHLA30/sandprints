@@ -2,15 +2,19 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   GRID,
-  MAX_CROSSING_COST,
-  MIN_CROSSING_COST,
   START_WATER,
+  TIER_RULES,
   TILE_COUNT,
   WELL_GAIN,
   applyMove,
   cheapestCrossing,
   generateMap,
+  formatDay,
   isWellDryFor,
+  pathKinds,
+  shareText,
+  tierForDay,
+  wellsNearRoute,
   newRun,
   resultLine,
   routeSignature,
@@ -19,6 +23,9 @@ import {
   visibleTiles,
 } from './puzzle.ts';
 import type { DayMap, Dir, Run, Terrain } from './puzzle.ts';
+
+const dayDateIsMonday = (day: number): boolean =>
+  new Date(Date.UTC(2026, 11, 6) + (day - 1) * 86400000).getUTCDay() === 1;
 
 const never = () => false;
 const always = () => true;
@@ -55,9 +62,10 @@ describe('generateMap', () => {
     assert.notDeepEqual(generateMap(42).tiles, generateMap(43).tiles);
   });
 
-  it('makes a valid, winnable map for two years of days', () => {
+  it('makes a valid map with a safe water margin for two years of days', () => {
     for (let day = 1; day <= 730; day++) {
       const m = generateMap(day);
+      const rules = TIER_RULES[tierForDay(day)];
       assert.equal(m.tiles.length, GRID * GRID);
       assert.equal(m.tiles.filter((t) => t === 'camp').length, 1);
       assert.equal(m.tiles.filter((t) => t === 'oasis').length, 1);
@@ -66,12 +74,43 @@ describe('generateMap', () => {
       assert.ok(m.wells.length === 5 || m.wells.length === 6);
       assert.equal(m.tiles.filter((t) => t === 'well').length, m.wells.length);
       for (const c of m.dryChance) assert.ok(c >= 0.2 && c <= 0.8);
-      const { cost } = cheapestCrossing(m.tiles, m.camp, m.oasis);
+      const { cost, path } = cheapestCrossing(m.tiles, m.camp, m.oasis);
       assert.ok(
-        cost >= MIN_CROSSING_COST && cost <= MAX_CROSSING_COST,
+        cost >= rules.minCost && cost <= rules.maxCost,
         `day ${day} cost ${cost}`
       );
+      // Safe margin even if every well is dry.
+      assert.ok(START_WATER - cost >= 1, `day ${day} margin`);
+      // There is a real choice: at least two wells a short detour from the route.
+      assert.ok(wellsNearRoute(m, path) >= 2, `day ${day} wells`);
     }
+  });
+});
+
+describe('difficulty', () => {
+  it('Day #1 and every Monday are easy with a margin of 3+ water', () => {
+    assert.equal(tierForDay(1), 'easy');
+    let mondays = 0;
+    for (let day = 2; day <= 400; day++) {
+      if (dayDateIsMonday(day)) {
+        mondays++;
+        assert.equal(tierForDay(day), 'easy');
+        const m = generateMap(day);
+        const { cost } = cheapestCrossing(m.tiles, m.camp, m.oasis);
+        assert.ok(START_WATER - cost >= 3, `monday ${day} margin`);
+      }
+    }
+    assert.ok(mondays > 50);
+    const day1 = generateMap(1);
+    assert.ok(
+      START_WATER - cheapestCrossing(day1.tiles, day1.camp, day1.oasis).cost >=
+        3
+    );
+  });
+
+  it('formats dates for titles', () => {
+    assert.equal(formatDay(1), 'Dec 06');
+    assert.equal(formatDay(27), 'Jan 01');
   });
 });
 
@@ -174,5 +213,34 @@ describe('helpers', () => {
       'up',
     ]);
     assert.equal(resultLine(won), '🐪 Sandprints #1 · 💧4 left · 8 steps');
+  });
+});
+
+describe('share text', () => {
+  it('shows only the score openly and hides the path in spoilers', () => {
+    const map = testMap({ [toIndex(7, 4)]: 'well', [toIndex(6, 4)]: 'dune' });
+    const run = walk(
+      map,
+      ['up', 'up', 'up', 'up', 'up', 'up', 'up', 'up'],
+      always
+    );
+    assert.deepEqual(pathKinds(map, run).slice(0, 2), ['dry', 'dune']);
+    const text = shareText(map, run, 12);
+    assert.ok(text.includes('Day #1 (Dec 06)'));
+    assert.ok(text.includes('💧'));
+    assert.ok(text.includes('>!🟫🟧🟨🟨🟨🟨🟨🟩!<'));
+    assert.ok(text.includes('💧3 left · 8 steps'));
+    assert.ok(text.includes('>!Only 12% took my path!<'));
+    const open = text.replace(/>!.*?!</g, '');
+    assert.ok(!/[🟨🟧🟦🟫🟩]/u.test(open));
+  });
+
+  it('a win shows water left and steps, a death does not claim a win', () => {
+    const map = testMap();
+    const won = walk(map, ['up', 'up', 'up', 'up', 'up', 'up', 'up', 'up']);
+    assert.deepEqual(pathKinds(map, won).slice(-1), ['oasis']);
+    assert.ok(shareText(map, won, 100).includes('💧4 left · 8 steps'));
+    const dead = { ...won, status: 'dead' as const, water: 0 };
+    assert.ok(shareText(map, dead, 100).includes('Lost in the sand'));
   });
 });

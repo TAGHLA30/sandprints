@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showToast } from '@devvit/web/client';
 import type {
+  CommentResponse,
   ErrorResponse,
   GameResponse,
   MoveResponse,
@@ -107,5 +109,41 @@ export const useGame = () => {
     }
   }, []);
 
-  return { game, error, busy, note, move, reset } as const;
+  /** Post my result as a comment (the server builds the spoilered text). */
+  const post = useCallback(async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/comment', { method: 'POST' });
+      if (!res.ok) throw new Error(await errorText(res));
+      const data: CommentResponse = await res.json();
+      if (data.commented) {
+        setGame((prev) => (prev ? { ...prev, commented: true } : prev));
+      }
+      showToast('Journey posted!');
+    } catch (err) {
+      console.error('Post failed', err);
+      showToast(err instanceof Error ? err.message : 'Could not post');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
+
+  /** One tap to join the subreddit. Returns true when it worked. */
+  const join = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/join', { method: 'POST' });
+      if (!res.ok) throw new Error(await errorText(res));
+      showToast('Welcome to the community!');
+      return true;
+    } catch (err) {
+      console.error('Join failed', err);
+      showToast(err instanceof Error ? err.message : 'Could not join');
+      return false;
+    }
+  }, []);
+
+  return { game, error, busy, note, move, reset, post, join } as const;
 };

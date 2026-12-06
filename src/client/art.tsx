@@ -596,6 +596,26 @@ export const NightFog = ({
   return (
     <g>
       <rect width={width} height={height} rx="26" fill="url(#fogSky)" />
+      <g stroke="#f7d27a" strokeOpacity="0.16" strokeWidth="1.6">
+        {Array.from({ length: Math.round(width / 100) - 1 }, (_, i) => (
+          <line
+            key={`v${i}`}
+            x1={(i + 1) * 100}
+            y1="0"
+            x2={(i + 1) * 100}
+            y2={height}
+          />
+        ))}
+        {Array.from({ length: Math.round(height / 100) - 1 }, (_, i) => (
+          <line
+            key={`h${i}`}
+            x1="0"
+            y1={(i + 1) * 100}
+            x2={width}
+            y2={(i + 1) * 100}
+          />
+        ))}
+      </g>
       {stars.map((s, i) => (
         <g
           key={i}
@@ -835,4 +855,157 @@ export const GuideSide = ({ tone }: { tone: string }) => (
       opacity="0.9"
     />
   </g>
+);
+
+// ---------- community layer ----------
+
+/** A well seen from afar through the fog: a small glowing palm and stone ring. */
+export const WellBeacon = () => (
+  <g>
+    <circle className="twinkle" cx="50" cy="52" r="40" fill="url(#starGlow)" />
+    <circle
+      cx="50"
+      cy="62"
+      r="17"
+      fill="#c78d55"
+      stroke="#7a4a2a"
+      strokeWidth="2.5"
+    />
+    <circle cx="50" cy="62" r="11" fill="url(#pondGrad)" />
+    <path
+      d="M50,52 C51,42 48,36 45,31"
+      stroke="#6a3b22"
+      strokeWidth="3.4"
+      fill="none"
+      strokeLinecap="round"
+    />
+    {[-70, -25, 25, 70, 115, -115].map((r) => (
+      <path
+        key={r}
+        transform={`translate(45,31) rotate(${r})`}
+        d="M0,0 C5,-3 9,-1 13,4 C8,2 4,1 0,0 Z"
+        fill="#5fb25a"
+        stroke="#2f6b3a"
+        strokeWidth="0.8"
+      />
+    ))}
+  </g>
+);
+
+/** Bones where earlier caravans were lost. */
+export const BoneMark = ({ count }: { count: number }) => (
+  <g>
+    <ellipse cx="50" cy="56" rx="34" ry="22" fill="#000" opacity="0.18" />
+    <g transform="translate(18,18) scale(1.35)">
+      <g fill="#f4ead2" stroke="#8d7a58" strokeWidth="2" strokeLinejoin="round">
+        <path
+          d="M12,34 L34,12"
+          strokeWidth="9"
+          strokeLinecap="round"
+          stroke="#8d7a58"
+        />
+        <path
+          d="M12,34 L34,12"
+          strokeWidth="5.5"
+          strokeLinecap="round"
+          stroke="#f4ead2"
+        />
+        <circle cx="10" cy="30" r="5" />
+        <circle cx="14" cy="38" r="5" />
+        <circle cx="34" cy="10" r="5" />
+        <circle cx="38" cy="18" r="5" />
+      </g>
+    </g>
+    {count > 1 && (
+      <g>
+        <circle
+          cx="78"
+          cy="24"
+          r="13"
+          fill="#0f1a3a"
+          stroke="#f4ead2"
+          strokeWidth="2"
+        />
+        <text
+          x="78"
+          y="25"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize="17"
+          fontWeight="800"
+          fill="#f4ead2"
+        >
+          {count}
+        </text>
+      </g>
+    )}
+  </g>
+);
+
+/** Faint hoof prints of earlier players. `level` 1..4 = how busy the tile is. */
+export const CrowdPrints = ({
+  level,
+  glow,
+}: {
+  level: number;
+  glow: boolean;
+}) => (
+  <g fill={glow ? '#f7d27a' : '#5a2a10'} opacity={0.16 + level * 0.12}>
+    <ellipse cx="36" cy="64" rx="6" ry="9" transform="rotate(-12 36 64)" />
+    <ellipse cx="46" cy="64" rx="6" ry="9" transform="rotate(-12 46 64)" />
+    <ellipse cx="58" cy="38" rx="6" ry="9" transform="rotate(12 58 38)" />
+    <ellipse cx="68" cy="38" rx="6" ry="9" transform="rotate(12 68 38)" />
+  </g>
+);
+
+/** Small cracked-well icon for the "% dry" labels. */
+export const DryWellIcon = ({ size, className }: IconProps) => (
+  <svg viewBox="0 0 32 32" {...svgProps(size, className)}>
+    <circle
+      cx="16"
+      cy="16"
+      r="13"
+      fill="#c78d55"
+      stroke="#7a4a2a"
+      strokeWidth="2.5"
+    />
+    <circle cx="16" cy="16" r="8" fill="#5a3d28" />
+    <path
+      d="M10,13 L15,17 L12,21 M17,9 L18,16 L23,19"
+      stroke="#2d1d12"
+      strokeWidth="1.8"
+      fill="none"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const ChevronIcon = ({
+  size,
+  className,
+  up,
+}: IconProps & { up?: boolean }) => (
+  <svg viewBox="0 0 24 24" {...svgProps(size, className)}>
+    <path
+      d={up ? 'M5,15 L12,8 L19,15' : 'M5,9 L12,16 L19,9'}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const CheckIcon = ({ size, className }: IconProps) => (
+  <svg viewBox="0 0 24 24" {...svgProps(size, className)}>
+    <path
+      d="M4,12.5 L10,18 L20,6"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
 );

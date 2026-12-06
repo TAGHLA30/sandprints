@@ -5,7 +5,7 @@ import { createPost } from '../core/post';
 
 export const scheduler = new Hono();
 
-/** Runs at 00:00 UTC (see devvit.json). Creates "Sandprints #N" once per day. */
+/** Runs at 00:00 UTC (see devvit.json). Creates the daily post once. */
 scheduler.post('/daily-post', async (c) => {
   const day = getDayNumber();
   try {

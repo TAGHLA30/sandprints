@@ -8,9 +8,9 @@ export const GRID = 9;
 export const TILE_COUNT = GRID * GRID;
 export const START_WATER = 12;
 export const WELL_GAIN = 4;
-/** The cheapest well-free crossing must cost between these (inclusive). */
-export const MIN_CROSSING_COST = 9;
-export const MAX_CROSSING_COST = START_WATER;
+/** UTC midnight of Day #1 (a Sunday). Every following UTC day adds one. */
+export const DAY_ONE_UTC = Date.UTC(2026, 11, 6);
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export type Terrain = 'sand' | 'dune' | 'well' | 'camp' | 'oasis';
 export type Dir = 'up' | 'down' | 'left' | 'right';
@@ -159,16 +159,84 @@ export const cheapestCrossing = (
   return { cost: dist[to] ?? Infinity, path };
 };
 
-const buildCandidate = (day: number, attempt: number): DayMap => {
+// ---------- difficulty ----------
+
+export type Tier = 'easy' | 'normal' | 'hard';
+
+type TierRules = {
+  /** The cheapest crossing that ignores wells must cost between these (inclusive). */
+  minCost: number;
+  maxCost: number;
+  /** Share of tiles that are dunes. */
+  dunes: number;
+  /** How far (columns) the oasis may sit from the camp's column. */
+  spread: number;
+};
+
+/** Water margin = START_WATER - maxCost: easy 3+, normal 2+, hard 1+, before any well. */
+export const TIER_RULES: Record<Tier, TierRules> = {
+  easy: { minCost: 8, maxCost: 9, dunes: 0.18, spread: 1 },
+  normal: { minCost: 9, maxCost: 10, dunes: 0.26, spread: 2 },
+  hard: { minCost: 10, maxCost: 11, dunes: 0.32, spread: 3 },
+};
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/** The UTC date a day number plays on. */
+export const dayDate = (day: number): Date =>
+  new Date(DAY_ONE_UTC + (day - 1) * MS_PER_DAY);
+
+/** "Dec 06": month and day, for post titles and share text. */
+export const formatDay = (day: number): string => {
+  const d = dayDate(day);
+  return `${MONTHS[d.getUTCMonth()] ?? ''} ${String(d.getUTCDate()).padStart(2, '0')}`;
+};
+
+/** Day #1 and every Monday are easy; Friday and Saturday are hard. */
+export const tierForDay = (day: number): Tier => {
+  if (day === 1) return 'easy';
+  const weekday = dayDate(day).getUTCDay(); // 0 = Sunday
+  if (weekday === 1) return 'easy';
+  if (weekday === 5 || weekday === 6) return 'hard';
+  return 'normal';
+};
+
+// ---------- map generation ----------
+
+const buildCandidate = (
+  day: number,
+  attempt: number,
+  rules: TierRules
+): DayMap => {
   const rng = mulberry32(hashString(`sandprints:${day}:${attempt}`));
 
-  const camp = toIndex(GRID - 1, randInt(rng, GRID));
-  let oasis = camp;
-  while (manhattan(camp, oasis) < GRID - 1) {
-    oasis = toIndex(randInt(rng, 2), randInt(rng, GRID));
-  }
+  const campCol = randInt(rng, GRID);
+  const camp = toIndex(GRID - 1, campCol);
+  const oasisCol = Math.max(
+    0,
+    Math.min(
+      GRID - 1,
+      campCol + randInt(rng, rules.spread * 2 + 1) - rules.spread
+    )
+  );
+  // Always at least GRID-1 steps away: straight up needs row 0, a sidestep allows row 1.
+  const oasisRow = oasisCol === campCol ? 0 : randInt(rng, 2);
+  const oasis = toIndex(oasisRow, oasisCol);
 
-  // Dunes come in clusters: smooth random noise, then keep the top ~32%.
+  // Dunes come in clusters: smooth random noise, then keep the top share.
   const noise = Array.from({ length: TILE_COUNT }, () => rng());
   const smooth = noise.map((v, i) => {
     const ns = neighbours(i);
@@ -177,7 +245,8 @@ const buildCandidate = (day: number, attempt: number): DayMap => {
     );
   });
   const threshold =
-    [...smooth].sort((a, b) => b - a)[Math.floor(TILE_COUNT * 0.32)] ?? 1;
+    [...smooth].sort((a, b) => b - a)[Math.floor(TILE_COUNT * rules.dunes)] ??
+    1;
   const tiles: Terrain[] = smooth.map((v) => (v > threshold ? 'dune' : 'sand'));
   tiles[camp] = 'camp';
   tiles[oasis] = 'oasis';
@@ -207,22 +276,46 @@ const buildCandidate = (day: number, attempt: number): DayMap => {
   return { day, tiles, camp, oasis, wells, dryChance };
 };
 
+/** Wells within a short detour of the cheapest route: the "detour or not?" choice. */
+export const wellsNearRoute = (map: DayMap, route: number[]): number =>
+  map.wells.filter((w) => route.some((t) => manhattan(w, t) <= 3)).length;
+
+const cache = new Map<number, DayMap>();
+
 /** The map for a day. Same input, same map, for every player. */
 export const generateMap = (day: number): DayMap => {
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const map = buildCandidate(day, attempt);
-    const { cost } = cheapestCrossing(map.tiles, map.camp, map.oasis);
-    if (cost >= MIN_CROSSING_COST && cost <= MAX_CROSSING_COST) return map;
-  }
-  // Practically unreachable: flatten dunes on the cheapest route until it fits.
-  const map = buildCandidate(day, 0);
-  for (;;) {
+  const cached = cache.get(day);
+  if (cached) return cached;
+  const rules = TIER_RULES[tierForDay(day)];
+  let found: DayMap | null = null;
+  for (let attempt = 0; attempt < 4000 && !found; attempt++) {
+    const map = buildCandidate(day, attempt, rules);
     const { cost, path } = cheapestCrossing(map.tiles, map.camp, map.oasis);
-    if (cost <= MAX_CROSSING_COST) return map;
-    const dune = path.find((i) => map.tiles[i] === 'dune');
-    if (dune === undefined) return map;
-    map.tiles[dune] = 'sand';
+    if (
+      cost >= rules.minCost &&
+      cost <= rules.maxCost &&
+      wellsNearRoute(map, path) >= 2
+    ) {
+      found = map;
+    }
   }
+  if (!found) {
+    // Practically unreachable: flatten dunes on the cheapest route until it fits.
+    found = buildCandidate(day, 0, rules);
+    for (;;) {
+      const { cost, path } = cheapestCrossing(
+        found.tiles,
+        found.camp,
+        found.oasis
+      );
+      if (cost <= rules.maxCost) break;
+      const dune = path.find((i) => found?.tiles[i] === 'dune');
+      if (dune === undefined) break;
+      found.tiles[dune] = 'sand';
+    }
+  }
+  cache.set(day, found);
+  return found;
 };
 
 // ---------- playing ----------
@@ -332,3 +425,67 @@ export const resultLine = (run: Run): string =>
   run.status === 'won'
     ? `🐪 Sandprints #${run.day} · 💧${run.water} left · ${run.steps} steps`
     : `☠️ Sandprints #${run.day} · lost in the sand at step ${run.steps}`;
+
+/** What each step looked like, for the path squares. */
+export type StepKind = 'sand' | 'dune' | 'well' | 'dry' | 'oasis';
+
+/** One entry per step taken (the camp you start on is not a step). */
+export const pathKinds = (map: DayMap, run: Run): StepKind[] =>
+  run.path.slice(1).map((tile) => {
+    const t = map.tiles[tile];
+    if (t === 'dune') return 'dune';
+    if (t === 'oasis') return 'oasis';
+    if (t === 'well') return run.dryWells.includes(tile) ? 'dry' : 'well';
+    return 'sand';
+  });
+
+const SQUARE_EMOJI: Record<StepKind, string> = {
+  sand: '🟨',
+  dune: '🟧',
+  well: '🟦',
+  dry: '🟫',
+  oasis: '🟩',
+};
+
+/** The comment text. Only the score is open; the path hides behind a spoiler. */
+export const shareText = (map: DayMap, run: Run, routePct: number): string => {
+  const head = `🐪 Sandprints · Day #${run.day} (${formatDay(run.day)})`;
+  const score =
+    run.status === 'won'
+      ? `💧${run.water} left · ${run.steps} steps`
+      : `☠️ Lost in the sand · ${run.steps} steps`;
+  const squares = pathKinds(map, run)
+    .map((k) => SQUARE_EMOJI[k])
+    .join('');
+  return `${head}\n\n${score}\n\n>!${squares}!<\n\n>!Only ${routePct}% took my path!<`;
+};
+
+// ---------- community counters ----------
+
+/** The Redis hashes that hold a day's community numbers. */
+export type HashName = 'steps' | 'deaths' | 'wells' | 'routes' | 'stats';
+
+/** One counter to change: hash + field. The server adds +1 (or -1 to undo). */
+export type CounterOp = { hash: HashName; field: string };
+
+/**
+ * Everything a finished run adds to the community numbers. Pure, so a moderator
+ * reset can undo it exactly by applying the same list with -1.
+ */
+export const finishOps = (map: DayMap, run: Run): CounterOp[] => [
+  ...[...new Set(run.path)].map((t) => ({
+    hash: 'steps' as const,
+    field: String(t),
+  })),
+  ...run.wellsVisited.map((t) => ({
+    hash: 'wells' as const,
+    field: `${t}:visits`,
+  })),
+  ...run.dryWells.map((t) => ({ hash: 'wells' as const, field: `${t}:dry` })),
+  { hash: 'routes', field: routeSignature(map, run) },
+  { hash: 'stats', field: 'finished' },
+  { hash: 'stats', field: run.status === 'won' ? 'crossed' : 'died' },
+  ...(run.status === 'dead'
+    ? [{ hash: 'deaths' as const, field: String(run.pos) }]
+    : []),
+];

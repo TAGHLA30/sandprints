@@ -1,5 +1,6 @@
 import './index.css';
 
+import { showToast } from '@devvit/web/client';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -7,12 +8,16 @@ import type { GameResponse } from '../shared/api';
 import {
   colOf,
   dirBetween,
+  formatDay,
   neighbours,
   rowOf,
   stepCost,
 } from '../shared/puzzle';
-import type { Dir } from '../shared/puzzle';
+import type { Dir, StepKind } from '../shared/puzzle';
 import {
+  BoneIcon,
+  CheckIcon,
+  ChevronIcon,
   DropIcon,
   DuneArt,
   HandIcon,
@@ -57,6 +62,38 @@ const writeSeen = () => {
   }
 };
 
+// ---------- chunky buttons ----------
+
+type Tone = 'green' | 'blue' | 'orange';
+
+const TONES: Record<Tone, string> = {
+  green: 'bg-[#3fc15f] border-[#23893c]',
+  blue: 'bg-[#3e92e6] border-[#2563ab]',
+  orange: 'bg-[#f39a2e] border-[#b8610f]',
+};
+
+type ChunkyProps = {
+  tone: Tone;
+  big?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+};
+
+const Chunky = ({ tone, big, disabled, onClick, children }: ChunkyProps) => (
+  <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-b-[6px] px-4 font-extrabold text-white shadow-lg transition active:translate-y-[3px] active:border-b-[3px] disabled:cursor-default disabled:opacity-70 ${TONES[tone]} ${big ? 'min-h-[68px] text-2xl' : 'min-h-[54px] text-lg'}`}
+    style={{ textShadow: '0 2px 0 rgba(0,0,0,0.25)' }}
+  >
+    {children}
+  </button>
+);
+
+// ---------- top bar and footer ----------
+
 const TopBar = ({ game }: { game: GameResponse }) => {
   const { run } = game;
   const pct = Math.max(
@@ -65,35 +102,40 @@ const TopBar = ({ game }: { game: GameResponse }) => {
   );
   const low = run.water <= 3;
   return (
-    <header className="relative z-10 flex items-center gap-2 px-3 pb-2 pt-3">
-      <div className="flex flex-col leading-none">
-        <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#f2c36b]/80">
-          Sandprints
-        </span>
-        <span className="mt-1 text-xl font-extrabold text-[#fff1cf]">
-          Day #{game.day}
-        </span>
+    <header className="relative z-10 mx-auto w-full max-w-[640px] px-3 pb-2 pt-3">
+      <div className="flex items-end justify-between">
+        <div className="leading-none">
+          <span className="block text-[10px] font-bold uppercase tracking-[0.3em] text-[#f2c36b]/80">
+            Sandprints
+          </span>
+          <span className="mt-1 block text-2xl font-extrabold text-[#fff1cf]">
+            Day #{game.day}{' '}
+            <span className="text-base font-bold text-[#f2c36b]">
+              ({formatDay(game.day)})
+            </span>
+          </span>
+        </div>
+        <div className="flex items-center gap-1 text-[#f2c36b]">
+          <HoofprintsIcon size={28} />
+          <span className="min-w-7 text-2xl font-extrabold text-[#fff1cf]">
+            {run.steps}
+          </span>
+        </div>
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1">
+      <div className="mt-2 flex items-center gap-2">
         <WaterSkinIcon
-          size={44}
+          size={52}
           className={`shrink-0 drop-shadow-md ${low ? 'skin-low' : ''}`}
         />
-        <div className="relative h-7 min-w-0 flex-1 overflow-hidden rounded-full border-2 border-[#f2c36b]/70 bg-[#0b1230]/80 shadow-inner">
+        <div className="relative h-9 min-w-0 flex-1 overflow-hidden rounded-full border-[3px] border-[#f2c36b]/80 bg-[#0b1230]/85 shadow-inner">
           <div
             className={`water-fill h-full rounded-full transition-all duration-500 ${low ? 'water-low' : ''}`}
             style={{ width: `${pct}%` }}
           />
-          <span className="absolute inset-0 flex items-center justify-center text-sm font-extrabold text-white drop-shadow">
+          <span className="absolute inset-0 flex items-center justify-center text-lg font-extrabold text-white drop-shadow">
             {run.water}
           </span>
         </div>
-      </div>
-      <div className="flex items-center gap-1 text-[#f2c36b]">
-        <HoofprintsIcon size={26} />
-        <span className="w-6 text-lg font-extrabold text-[#fff1cf]">
-          {run.steps}
-        </span>
       </div>
     </header>
   );
@@ -106,8 +148,8 @@ const LegendChip = ({
   children: ReactNode;
   label: string;
 }) => (
-  <div className="flex items-center gap-1.5 rounded-full bg-[#0b1230]/75 py-1 pl-1 pr-3 text-sm font-bold text-[#fff1cf] shadow">
-    <svg viewBox="0 0 100 100" width="26" height="26" aria-hidden="true">
+  <div className="flex items-center gap-1.5 rounded-full bg-[#0b1230]/80 py-1 pl-1 pr-3 text-base font-extrabold text-[#fff1cf] shadow">
+    <svg viewBox="0 0 100 100" width="30" height="30" aria-hidden="true">
       {children}
     </svg>
     {label}
@@ -117,50 +159,56 @@ const LegendChip = ({
 const Footer = ({
   game,
   busy,
+  sheetOpen,
   onReset,
+  onOpenSheet,
 }: {
   game: GameResponse;
   busy: boolean;
+  sheetOpen: boolean;
   onReset: () => void;
+  onOpenSheet: () => void;
 }) => {
-  const { run } = game;
-  const over = run.status !== 'walking';
+  const over = game.run.status !== 'walking';
+  const { community } = game;
   return (
-    <footer className="relative z-10 flex min-h-[64px] flex-col items-center justify-center gap-2 px-3 pb-3 pt-2">
+    <footer className="relative z-10 flex min-h-[72px] flex-col items-center justify-center gap-2 px-3 pb-3 pt-2">
       {over ? (
-        <div className="flex items-center gap-3 rounded-2xl bg-[#0b1230]/80 px-4 py-2 text-[#fff1cf] shadow-lg">
-          {run.status === 'won' ? (
-            <OasisIcon size={44} />
-          ) : (
-            <SkullIcon size={44} />
-          )}
-          <div className="leading-tight">
-            <p className="text-lg font-extrabold">
-              {run.status === 'won'
-                ? 'You reached the oasis!'
-                : 'Lost in the sand'}
-            </p>
-            <p className="flex items-center gap-2 text-sm font-semibold text-[#f2c36b]">
-              <DropIcon size={16} /> {run.water} left
-              <HoofprintsIcon size={18} /> {run.steps} steps
-            </p>
+        !sheetOpen && (
+          <div className="w-full max-w-sm">
+            <Chunky tone="blue" onClick={onOpenSheet}>
+              Your journey
+              <ChevronIcon size={26} up />
+            </Chunky>
           </div>
-        </div>
+        )
       ) : (
-        <div className="flex items-center gap-2">
-          <LegendChip label="−1">
-            <SandArt seed={3} />
-          </LegendChip>
-          <LegendChip label="−2">
-            <DuneArt seed={5} />
-          </LegendChip>
-          <LegendChip label="+4?">
-            <SandArt seed={7} />
-            <WellArt dry={false} />
-          </LegendChip>
-        </div>
+        <>
+          <div className="flex items-center gap-2">
+            <LegendChip label="−1">
+              <SandArt seed={3} />
+            </LegendChip>
+            <LegendChip label="−2">
+              <DuneArt seed={5} />
+            </LegendChip>
+            <LegendChip label="+4?">
+              <SandArt seed={7} />
+              <WellArt dry={false} />
+            </LegendChip>
+          </div>
+          {community.finished > 0 && (
+            <p className="flex items-center gap-3 text-sm font-bold text-[#fff1cf]">
+              <span className="flex items-center gap-1">
+                <OasisIcon size={22} /> {community.crossed} crossed
+              </span>
+              <span className="flex items-center gap-1">
+                <BoneIcon size={22} /> {community.died} lost
+              </span>
+            </p>
+          )}
+        </>
       )}
-      {game.isMod && (
+      {game.isMod && !over && (
         <button
           type="button"
           disabled={busy}
@@ -173,6 +221,161 @@ const Footer = ({
     </footer>
   );
 };
+
+// ---------- end of journey ----------
+
+const SQUARE_COLOR: Record<StepKind, string> = {
+  sand: '#f0cf93',
+  dune: '#e07b2f',
+  well: '#3b9fd6',
+  dry: '#8a5a3a',
+  oasis: '#3fbf5a',
+};
+
+const PathSquares = ({ steps }: { steps: StepKind[] }) => (
+  <div className="flex flex-wrap justify-center gap-1" aria-label="Your path">
+    {steps.map((kind, i) => (
+      <span
+        key={i}
+        className="h-[22px] w-[22px] rounded-md border border-black/25 shadow-sm"
+        style={{ background: SQUARE_COLOR[kind] }}
+      />
+    ))}
+  </div>
+);
+
+type EndSheetProps = {
+  game: GameResponse;
+  busy: boolean;
+  onPost: () => void;
+  onCopy: () => void;
+  onJoin: () => void;
+  joined: boolean;
+  onReset: () => void;
+  onClose: () => void;
+};
+
+const EndSheet = ({
+  game,
+  busy,
+  onPost,
+  onCopy,
+  onJoin,
+  joined,
+  onReset,
+  onClose,
+}: EndSheetProps) => {
+  const { run, result, community } = game;
+  const won = run.status === 'won';
+  const pct = result?.routePct ?? 0;
+  const alone = community.finished <= 1;
+  return (
+    <section
+      className="absolute bottom-0 left-1/2 z-40 flex max-h-[84%] w-full max-w-md -translate-x-1/2 flex-col gap-3 overflow-y-auto rounded-t-[28px] border-t-4 border-[#f2c36b] px-4 pb-4 pt-3 shadow-[0_-14px_40px_rgba(0,0,0,0.65)]"
+      style={{
+        background: 'linear-gradient(180deg, #1d2455 0%, #0b1230 100%)',
+      }}
+    >
+      <div className="flex items-center gap-3">
+        {won ? <OasisIcon size={56} /> : <SkullIcon size={56} />}
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="text-2xl font-extrabold text-[#fff1cf]">
+            {won ? 'You made it!' : 'Lost in the sand'}
+          </p>
+          <p className="flex items-center gap-3 text-base font-bold text-[#f2c36b]">
+            {won && (
+              <span className="flex items-center gap-1">
+                <DropIcon size={20} /> {run.water} left
+              </span>
+            )}
+            <span className="flex items-center gap-1">
+              <HoofprintsIcon size={22} /> {run.steps} steps
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Show the map"
+          onClick={onClose}
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-[#fff1cf]"
+        >
+          <ChevronIcon size={26} />
+        </button>
+      </div>
+
+      {result && <PathSquares steps={result.steps} />}
+
+      <p className="text-center text-base font-bold text-[#fff1cf]">
+        {alone
+          ? 'You are the first to try today!'
+          : pct < 50
+            ? `Only ${pct}% of players took your path`
+            : `${pct}% of players took your path`}
+      </p>
+
+      <Chunky
+        tone="green"
+        big
+        disabled={busy || game.commented}
+        onClick={onPost}
+      >
+        {game.commented ? (
+          <>
+            <CheckIcon size={30} /> Journey posted
+          </>
+        ) : (
+          'Post my journey'
+        )}
+      </Chunky>
+
+      <Chunky tone="blue" onClick={onCopy}>
+        Copy my result
+      </Chunky>
+
+      {game.subreddit && (
+        <div className="flex flex-col gap-2 rounded-2xl border-2 border-[#f2c36b]/60 bg-[#2a1f4e] p-3">
+          <p className="text-lg font-extrabold leading-tight text-[#fff1cf]">
+            Join the community
+          </p>
+          <p className="text-sm font-semibold text-[#f2c36b]">
+            r/{game.subreddit}: a new desert every day
+          </p>
+          <Chunky tone="orange" disabled={joined} onClick={onJoin}>
+            {joined ? (
+              <>
+                <CheckIcon size={26} /> Joined
+              </>
+            ) : (
+              `Join r/${game.subreddit}`
+            )}
+          </Chunky>
+        </div>
+      )}
+
+      <p className="flex items-center justify-center gap-4 text-sm font-bold text-[#fff1cf]/90">
+        <span className="flex items-center gap-1">
+          <OasisIcon size={22} /> {community.crossed} crossed
+        </span>
+        <span className="flex items-center gap-1">
+          <BoneIcon size={22} /> {community.died} lost
+        </span>
+      </p>
+
+      {game.isMod && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onReset}
+          className="cursor-pointer self-center rounded-full border border-[#ffb02e] px-4 py-1.5 text-xs font-semibold text-[#ffb02e] disabled:opacity-50"
+        >
+          Reset my day (mod)
+        </button>
+      )}
+    </section>
+  );
+};
+
+// ---------- onboarding ----------
 
 /** The tile we point at: the open neighbour that is closest to the oasis. */
 const hintTile = (game: GameResponse): number | null => {
@@ -215,10 +418,10 @@ const Hint = ({ tile }: { tile: number }) => {
         <HandIcon className="h-auto w-full drop-shadow-lg" />
       </div>
       <div
-        className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-[#fff1cf] px-3 py-1 text-sm font-extrabold text-[#5a2d12] shadow-lg"
+        className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-[#fff1cf] px-4 py-1.5 text-base font-extrabold text-[#5a2d12] shadow-lg"
         style={{
           left: `${Math.min(76, Math.max(24, x - 8))}%`,
-          top: `${y - 15}%`,
+          top: `${y - 20}%`,
         }}
       >
         Tap to walk
@@ -228,20 +431,24 @@ const Hint = ({ tile }: { tile: number }) => {
 };
 
 const IntroCard = () => (
-  <div className="pointer-events-none absolute inset-x-[6%] top-[34%] z-20 flex items-center gap-3 rounded-2xl border-2 border-[#f2c36b]/70 bg-[#0b1230]/90 px-3 py-3 text-[#fff1cf] shadow-2xl">
-    <OasisIcon size={46} className="shrink-0" />
-    <p className="text-[15px] font-extrabold leading-snug">
+  <div className="pointer-events-none absolute inset-x-[6%] top-[30%] z-20 flex items-center gap-3 rounded-2xl border-2 border-[#f2c36b]/70 bg-[#0b1230]/90 px-3 py-3 text-[#fff1cf] shadow-2xl">
+    <OasisIcon size={50} className="shrink-0" />
+    <p className="text-base font-extrabold leading-snug">
       Reach the oasis before your water runs out
     </p>
-    <WaterSkinIcon size={40} className="shrink-0" />
+    <WaterSkinIcon size={44} className="shrink-0" />
   </div>
 );
 
+// ---------- app ----------
+
 export const App = () => {
-  const { game, error, busy, note, move, reset } = useGame();
+  const { game, error, busy, note, move, reset, post, join } = useGame();
   const swiped = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   const [introSeen] = useState(readSeen);
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const [joined, setJoined] = useState(false);
   const steps = game?.run.steps ?? 0;
 
   useEffect(() => {
@@ -280,6 +487,7 @@ export const App = () => {
   const walking = game.run.status === 'walking';
   const atStart = walking && game.run.steps === 0;
   const hint = atStart ? hintTile(game) : null;
+  const showSheet = !walking && sheetOpen;
 
   const pick = (index: number) => {
     if (swiped.current) {
@@ -314,6 +522,20 @@ export const App = () => {
     void move(dir);
   };
 
+  const copy = async () => {
+    if (!game.result) return;
+    try {
+      await navigator.clipboard.writeText(game.result.share);
+      showToast('Result copied');
+    } catch {
+      showToast('Could not copy');
+    }
+  };
+
+  const joinNow = async () => {
+    if (await join()) setJoined(true);
+  };
+
   return (
     <div
       className="relative flex h-dvh select-none flex-col overflow-hidden"
@@ -322,14 +544,14 @@ export const App = () => {
       <Backdrop />
       <TopBar game={game} />
       <main
-        className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-2"
+        className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-1.5"
         style={{ containerType: 'size' }}
       >
         <div
           className="relative"
           style={{
-            width: 'min(100cqw, calc(100cqh * 0.6757))',
-            aspectRatio: '900 / 1332',
+            width: 'min(100cqw, 100cqh)',
+            aspectRatio: '1',
             filter: 'drop-shadow(0 10px 22px rgba(0,0,0,0.55))',
           }}
           onPointerDown={onPointerDown}
@@ -341,15 +563,36 @@ export const App = () => {
           {note && (
             <div
               key={note.id}
-              className="note-pop pointer-events-none absolute left-1/2 top-[40%] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#fff1cf] px-4 py-2 text-base font-extrabold text-[#5a2d12] shadow-xl"
+              className="note-pop pointer-events-none absolute left-1/2 top-[40%] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#fff1cf] px-4 py-2 text-lg font-extrabold text-[#5a2d12] shadow-xl"
             >
-              <DropIcon size={22} />
+              <DropIcon size={24} />
               {note.text}
             </div>
           )}
         </div>
       </main>
-      <Footer game={game} busy={busy} onReset={() => void reset()} />
+      <Footer
+        game={game}
+        busy={busy}
+        sheetOpen={sheetOpen}
+        onReset={() => void reset()}
+        onOpenSheet={() => setSheetOpen(true)}
+      />
+      {showSheet && (
+        <EndSheet
+          game={game}
+          busy={busy}
+          onPost={() => void post()}
+          onCopy={() => void copy()}
+          onJoin={() => void joinNow()}
+          joined={joined}
+          onReset={() => {
+            setSheetOpen(true);
+            void reset();
+          }}
+          onClose={() => setSheetOpen(false)}
+        />
+      )}
     </div>
   );
 };

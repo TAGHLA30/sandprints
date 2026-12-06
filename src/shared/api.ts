@@ -1,7 +1,5 @@
-import type { Dir, RunStatus, Terrain } from './puzzle';
-
-/** UTC midnight of Day #1. Every following UTC day increments the day number. */
-export const DAY_ONE_UTC = Date.UTC(2026, 11, 6);
+import { DAY_ONE_UTC } from './puzzle';
+import type { Dir, RunStatus, StepKind, Terrain } from './puzzle';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -55,6 +53,10 @@ export type ResultView = {
   route: string;
   /** Share of finished players (including you) who took the same route, 0..100. */
   routePct: number;
+  /** One entry per step, for the coloured path squares. */
+  steps: StepKind[];
+  /** The comment text (spoilered path), also used by the Copy button. */
+  share: string;
 };
 
 export type GameResponse = {
@@ -70,8 +72,10 @@ export type GameResponse = {
   footprints: number[];
   /** 81 entries: caravans lost on each tile today. */
   deaths: number[];
-  /** Stats for the wells the player can currently see. */
+  /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
+  /** The subreddit this post lives in (for the join prompt). */
+  subreddit: string;
   community: Community;
   /** Present once the run is over. */
   result: ResultView | null;
@@ -94,4 +98,9 @@ export type ResetResponse = {
 export type CommentResponse = {
   type: 'comment';
   commented: true;
+};
+
+export type JoinResponse = {
+  type: 'join';
+  joined: true;
 };
