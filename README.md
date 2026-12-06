@@ -1,57 +1,79 @@
 # Sandprints
 
-A daily desert-crossing game for Reddit, built with Devvit Web (React) for the
-Reddit Game of the Day hackathon.
+Sandprints is a daily game on Reddit. You lead a camel caravan through a big desert.
+Your goal is to find a hidden oasis before your water runs out.
 
-You are lost in a 15×15 desert with a guide and 3 camels. Find the hidden oasis before your
-water runs out. Everyone gets the same desert each day, and everyone leaves footprints for
-the players who come after.
+Everyone gets the same desert on the same day. Every player leaves footprints. The next
+players can see where the crowd walked, where caravans were lost, and which wells were dry.
+
+It was made for the Reddit Game of the Day hackathon with Devvit Web.
 
 ## How to play
 
-- Tap a glowing tile next to the caravan to walk (swipe and arrow keys work too). The camera
-  follows the caravan. There is no map: you only see the tiles near where you have walked.
-- You start with 24 water (each camel carries 8). Sand costs 1, dunes cost 2.
-- The oasis is hidden until you are 2 tiles away. Your guide gives hints: "The air is dry and
-  burning..." (far), "I smell humidity..." (closer), "I hear birds!" (very close).
-- Only wells glow from far away. A well gives +4 water, but some are dry, and you only learn
-  that when you step on it: detour to a well or go straight?
-- Hidden in the sand: desert thieves (pay 3 water or run), sandstorms (they blow you 2 tiles
-  and erase your footprints), nomad tents (tea gives water and a hint), mirages (a fake
-  oasis that glows), scorpions (you lose a camel, so you carry less water) and ancient ruins
-  (a manuscript shows the exact way to the oasis for 10 steps).
-- Reaching the oasis is a win, even with 0 water left. Score: water left, then fewer steps.
-  One attempt per day.
+1. Tap a glowing tile next to your caravan to walk. You can also swipe or use the arrow keys.
+2. You have a guide and 3 camels. You start with 24 water. Each camel carries 8.
+3. Walking on sand costs 1 water. Walking on a dune costs 2 water.
+4. There is no map. You only see the tiles close to where you walked.
+5. The oasis is hidden. It shows up when you are 2 tiles away.
+6. Listen to your guide. The guide tells you how close the oasis is:
+   - "The air is dry and burning..." means you are far.
+   - "I smell humidity..." means you are closer.
+   - "I hear birds!" means you are very close.
+7. Wells glow in the dark. A well gives you 4 water. But some wells are dry, and you only
+   find out when you step on them. Do you walk to a well, or go straight?
+8. If you reach the oasis, you win. This is true even if you have 0 water left.
+9. If your water reaches 0 anywhere else, your caravan is lost.
+
+Your score is the water you have left. If two players have the same water, the one with
+fewer steps is better. You get one try each day.
+
+## What you can meet in the desert
+
+These things are hidden in the sand. They are the same for every player.
+
+- **Desert thieves:** pay 3 water, or run. If you run, you have a 50% chance to escape.
+  If you fail, they take 5 water.
+- **Sandstorm:** it blows your caravan 2 tiles away and erases your footprints.
+- **Nomad tent:** drink tea to get 2 water and a hint about where the oasis is.
+- **Mirage:** a fake oasis that glows. You find out it is fake when you arrive.
+- **Scorpion:** you lose one camel. Now you can carry less water.
+- **Ancient ruins:** you find an old manuscript. For 10 steps, a compass shows the way to the
+  oasis.
 
 ## The community
 
-Every finished run is saved. Later players see where crowds walked (darker sand, faint
-prints in the fog), where caravans were lost (bones) and how often each well was dry.
-At thieves and tents you see what earlier travelers chose. After your journey you can leave one
-sign (from four preset messages) for the players who come after you. The end screen shows how
-many players took your route, and one tap posts your result as a
-comment with the path hidden behind a spoiler.
+- Every finished journey is saved.
+- You see darker sand where many players walked. You see bones where caravans were lost.
+  Every well shows how often it was dry.
+- At the thieves and the tents, you see what other players chose.
+- After your journey, you can leave one sign for the next players. You choose from four
+  messages: "Thieves here!", "Good well", "Oasis this way" and "Danger!".
+- The end screen shows how many players took the same path as you.
+- One tap posts your result as a comment. Your path is hidden behind a spoiler.
 
-Day #1 and every Monday are easy. Friday and Saturday are hard. New day at 00:00 UTC.
+## Easy days and hard days
 
-## Tech
+A new desert starts every day at 00:00 UTC. Day #1 and every Monday are easy. Friday and
+Saturday are hard. All other days are normal.
 
-- React 19, Tailwind 4, Vite for the client (`src/client`)
-- Hono on Devvit's serverless Node for the API, with Redis for the community data
-  (`src/server`)
-- Pure game rules shared by client and server, with unit tests (`src/shared`)
-- All art is original SVG drawn in code (`src/client/art.tsx`)
+## For developers
 
-See [CLAUDE.md](CLAUDE.md) for the full design, the Redis keys and the code map.
+The game uses React, Tailwind and Vite for the screens, and Hono with Redis on the server.
+The game rules are in one shared file with unit tests. All pictures are drawn as SVG in
+code. See [CLAUDE.md](CLAUDE.md) for the full design.
 
-## Commands
+| Command              | What it does                                        |
+| -------------------- | --------------------------------------------------- |
+| `npm run dev`        | Play the app live on Reddit (`devvit playtest`)     |
+| `npm run build`      | Build the app                                       |
+| `npm run test:unit`  | Run the unit tests                                  |
+| `npm run test:types` | Check the types                                     |
+| `npm run lint`       | Check the code style                                |
+| `npm run deploy`     | Check the code, then upload a new version to Reddit |
+| `npm run launch`     | Upload and publish the app for review               |
 
-- `npm run dev`: playtest on Reddit (`devvit playtest`)
-- `npm run build`: build the client and server
-- `npm run test:unit`: run the rules tests
-- `npm run test:types`: type-check
-- `npm run lint`: lint
-- `npm run deploy`: type-check, lint and upload a new version
-- `npm run launch`: publish the app for review
+## Moderators
 
-Moderators see a "Reset my day" button on the game screen so they can test many times.
+- A new post is made every day at 00:00 UTC.
+- To make a post by hand, open the subreddit menu and choose "Create a new post".
+- On the game screen, moderators see a "Reset my day" button. Use it to test many times.
