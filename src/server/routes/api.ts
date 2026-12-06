@@ -118,7 +118,7 @@ api.post('/reset', async (c) => {
   try {
     const player = await getPlayer();
     if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
-    if (!(await isModerator())) {
+    if (!(await isModerator(true))) {
       return c.json<ErrorResponse>(fail('Moderators only'), 403);
     }
     const day = await dayForPost();

@@ -182,13 +182,26 @@ export const getCommunity = async (day: number): Promise<Community> => {
   };
 };
 
-export const isModerator = async (): Promise<boolean> => {
-  const { subredditName } = context;
-  if (!subredditName) return false;
+/**
+ * Is the current user a moderator of this subreddit? The answer is cached for a few
+ * minutes so we do not call Reddit on every move. Pass `fresh` for security checks.
+ */
+export const isModerator = async (fresh = false): Promise<boolean> => {
+  const { subredditName, userId } = context;
+  if (!subredditName || !userId) return false;
+  const cacheKey = `mod:${subredditName}:${userId}`;
+  if (!fresh) {
+    const cached = await redis.get(cacheKey);
+    if (cached === '1') return true;
+    if (cached === '0') return false;
+  }
   const user = await reddit.getCurrentUser();
   if (!user) return false;
   const perms = await user.getModPermissionsForSubreddit(subredditName);
-  return perms.length > 0;
+  const mod = perms.length > 0;
+  await redis.set(cacheKey, mod ? '1' : '0');
+  await redis.expire(cacheKey, 300);
+  return mod;
 };
 
 export const buildResult = async (

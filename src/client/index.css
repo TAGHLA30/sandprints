@@ -267,3 +267,18 @@
     transition: none;
   }
 }
+
+/* Game layout: header, board, footer. Short landscape screens put the board beside the info. */
+.game-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'h' 'm' 'f';
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .game-root {
+    grid-template-columns: minmax(250px, 36%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'h m' 'f m';
+  }
+}

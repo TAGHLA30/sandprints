@@ -102,7 +102,10 @@ const TopBar = ({ game }: { game: GameResponse }) => {
   );
   const low = run.water <= 3;
   return (
-    <header className="relative z-10 mx-auto w-full max-w-[640px] px-3 pb-2 pt-3">
+    <header
+      className="relative z-10 mx-auto w-full max-w-[640px] px-3 pb-2 pt-3"
+      style={{ gridArea: 'h' }}
+    >
       <div className="flex items-end justify-between">
         <div className="leading-none">
           <span className="block text-[10px] font-bold uppercase tracking-[0.3em] text-[#f2c36b]/80">
@@ -172,7 +175,10 @@ const Footer = ({
   const over = game.run.status !== 'walking';
   const { community } = game;
   return (
-    <footer className="relative z-10 flex min-h-[72px] flex-col items-center justify-center gap-2 px-3 pb-3 pt-2">
+    <footer
+      className="relative z-10 flex min-h-[72px] flex-col items-center justify-center gap-2 px-3 pb-3 pt-2"
+      style={{ gridArea: 'f' }}
+    >
       {over ? (
         !sheetOpen && (
           <div className="w-full max-w-sm">
@@ -184,7 +190,7 @@ const Footer = ({
         )
       ) : (
         <>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <LegendChip label="−1">
               <SandArt seed={3} />
             </LegendChip>
@@ -538,14 +544,14 @@ export const App = () => {
 
   return (
     <div
-      className="relative flex h-dvh select-none flex-col overflow-hidden"
+      className="game-root relative h-dvh select-none overflow-hidden"
       style={{ touchAction: 'none' }}
     >
       <Backdrop />
       <TopBar game={game} />
       <main
-        className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-1.5"
-        style={{ containerType: 'size' }}
+        className="relative z-10 flex min-h-0 items-center justify-center px-1.5"
+        style={{ containerType: 'size', gridArea: 'm' }}
       >
         <div
           className="relative"
