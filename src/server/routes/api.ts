@@ -1,93 +1,172 @@
 import { Hono } from 'hono';
-import { context, redis, reddit } from '@devvit/web/server';
+import { context, reddit } from '@devvit/web/server';
 import type {
-  DecrementResponse,
-  IncrementResponse,
-  InitResponse,
+  CommentResponse,
+  ErrorResponse,
+  GameResponse,
+  MoveResponse,
+  ResetResponse,
+  SplashResponse,
 } from '../../shared/api';
-
-type ErrorResponse = {
-  status: 'error';
-  message: string;
-};
+import {
+  DIRS,
+  applyMove,
+  generateMap,
+  isWellDryFor,
+  newRun,
+} from '../../shared/puzzle';
+import {
+  buildGame,
+  buildResult,
+  dayForPost,
+  getCommunity,
+  isModerator,
+  loadRun,
+  markCommented,
+  recordFinish,
+  resetRun,
+  saveRun,
+  unmarkCommented,
+} from '../core/game';
 
 export const api = new Hono();
 
-api.get('/init', async (c) => {
-  const { postId } = context;
+const fail = (message: string): ErrorResponse => ({ status: 'error', message });
 
-  if (!postId) {
-    console.error('API Init Error: postId not found in devvit context');
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required but missing from context',
-      },
-      400
-    );
-  }
+/** The logged-in player, or null (logged-out viewers can only see the splash). */
+const getPlayer = async () => {
+  const { userId } = context;
+  const username = await reddit.getCurrentUsername();
+  if (!userId || !username) return null;
+  return { userId, username };
+};
 
+api.get('/splash', async (c) => {
+  const day = await dayForPost();
   try {
-    const [count, username] = await Promise.all([
-      redis.get('count'),
-      reddit.getCurrentUsername(),
-    ]);
-
-    return c.json<InitResponse>({
-      type: 'init',
-      postId: postId,
-      count: count ? parseInt(count) : 0,
-      username: username ?? 'anonymous',
+    const { crossed } = await getCommunity(day);
+    return c.json<SplashResponse>({
+      type: 'splash',
+      day,
+      crossedToday: crossed,
     });
   } catch (error) {
-    console.error(`API Init Error for post ${postId}:`, error);
-    let errorMessage = 'Unknown error during initialization';
-    if (error instanceof Error) {
-      errorMessage = `Initialization failed: ${error.message}`;
+    console.error('API splash error:', error);
+    // The splash is decorative: show zero instead of an error.
+    return c.json<SplashResponse>({ type: 'splash', day, crossedToday: 0 });
+  }
+});
+
+api.get('/game', async (c) => {
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+    const day = await dayForPost();
+    const map = generateMap(day);
+    const run = (await loadRun(day, player.userId)) ?? newRun(map);
+    return c.json<GameResponse>(
+      await buildGame(day, player.userId, player.username, run)
+    );
+  } catch (error) {
+    console.error('API game error:', error);
+    return c.json<ErrorResponse>(fail('Could not load the game'), 500);
+  }
+});
+
+api.post('/move', async (c) => {
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const wanted =
+      typeof body === 'object' && body !== null
+        ? Reflect.get(body, 'dir')
+        : null;
+    const dir = DIRS.find((d) => d === wanted);
+    if (!dir) return c.json<ErrorResponse>(fail('Bad direction'), 400);
+
+    const day = await dayForPost();
+    const map = generateMap(day);
+    const run = (await loadRun(day, player.userId)) ?? newRun(map);
+
+    const result = applyMove(map, run, dir, (tile) =>
+      isWellDryFor(map, player.userId, tile)
+    );
+    if (!result.ok) return c.json<ErrorResponse>(fail(result.reason), 400);
+
+    await saveRun(player.userId, result.run);
+    if (result.run.status !== 'walking') {
+      await recordFinish(map, player.userId, result.run);
     }
-    return c.json<ErrorResponse>(
-      { status: 'error', message: errorMessage },
-      400
+    const game = await buildGame(
+      day,
+      player.userId,
+      player.username,
+      result.run
     );
+    return c.json<MoveResponse>({ type: 'move', event: result.event, game });
+  } catch (error) {
+    console.error('API move error:', error);
+    return c.json<ErrorResponse>(fail('Move failed'), 500);
   }
 });
 
-api.post('/increment', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
+/** Moderators only: forget my run today so I can test again. */
+api.post('/reset', async (c) => {
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+    if (!(await isModerator())) {
+      return c.json<ErrorResponse>(fail('Moderators only'), 403);
+    }
+    const day = await dayForPost();
+    const map = generateMap(day);
+    await resetRun(map, player.userId);
+    const game = await buildGame(
+      day,
+      player.userId,
+      player.username,
+      newRun(map)
     );
+    return c.json<ResetResponse>({ type: 'reset', game });
+  } catch (error) {
+    console.error('API reset error:', error);
+    return c.json<ErrorResponse>(fail('Reset failed'), 500);
   }
-
-  const count = await redis.incrBy('count', 1);
-  return c.json<IncrementResponse>({
-    count,
-    postId,
-    type: 'increment',
-  });
 });
 
-api.post('/decrement', async (c) => {
+/** Post my result as a comment. The text is built here, never taken from the client. */
+api.post('/comment', async (c) => {
   const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
-    );
-  }
+  let claimed: { day: number; userId: string } | null = null;
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+    if (!postId) return c.json<ErrorResponse>(fail('No post'), 400);
 
-  const count = await redis.incrBy('count', -1);
-  return c.json<DecrementResponse>({
-    count,
-    postId,
-    type: 'decrement',
-  });
+    const day = await dayForPost();
+    const map = generateMap(day);
+    const run = await loadRun(day, player.userId);
+    if (!run || run.status === 'walking') {
+      return c.json<ErrorResponse>(fail('Finish your journey first'), 400);
+    }
+    const result = await buildResult(map, run, await getCommunity(day));
+    if (!result)
+      return c.json<ErrorResponse>(fail('Finish your journey first'), 400);
+
+    if (!(await markCommented(day, player.userId))) {
+      return c.json<ErrorResponse>(fail('You already shared today'), 409);
+    }
+    claimed = { day, userId: player.userId };
+
+    const text = `${result.line}\n\nRoute ${result.route} · ${result.routePct}% took my path`;
+    await reddit.submitComment({ id: postId, text, runAs: 'USER' });
+    return c.json<CommentResponse>({ type: 'comment', commented: true });
+  } catch (error) {
+    console.error('API comment error:', error);
+    // Let the player try again if Reddit refused the comment.
+    if (claimed) await unmarkCommented(claimed.day, claimed.userId);
+    return c.json<ErrorResponse>(fail('Could not post the comment'), 500);
+  }
 });

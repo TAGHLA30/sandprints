@@ -1,0 +1,281 @@
+import { context, reddit, redis } from '@devvit/web/server';
+import { getDayNumber } from '../../shared/api';
+import type {
+  Community,
+  GameResponse,
+  ResultView,
+  RunView,
+  WellStat,
+} from '../../shared/api';
+import {
+  TILE_COUNT,
+  generateMap,
+  resultLine,
+  routeSignature,
+  visibleTiles,
+} from '../../shared/puzzle';
+import type { DayMap, Run, RunStatus } from '../../shared/puzzle';
+
+const KEEP_SECONDS = 30 * 24 * 60 * 60;
+
+const key = {
+  run: (day: number, userId: string) => `d:${day}:run:${userId}`,
+  steps: (day: number) => `d:${day}:steps`,
+  deaths: (day: number) => `d:${day}:deaths`,
+  wells: (day: number) => `d:${day}:wells`,
+  routes: (day: number) => `d:${day}:routes`,
+  stats: (day: number) => `d:${day}:stats`,
+  done: (day: number) => `d:${day}:done`,
+  commented: (day: number) => `d:${day}:commented`,
+  postDay: (postId: string) => `post:${postId}:day`,
+  posted: (day: number) => `d:${day}:posted`,
+};
+
+// ---------- which day does this post play? ----------
+
+export const dayForPost = async (): Promise<number> => {
+  const { postId } = context;
+  if (postId) {
+    const stored = await redis.get(key.postDay(postId));
+    const day = stored ? Number.parseInt(stored, 10) : NaN;
+    if (Number.isInteger(day) && day >= 1) return day;
+  }
+  return getDayNumber();
+};
+
+export const rememberPostDay = async (postId: string, day: number) => {
+  await redis.set(key.postDay(postId), String(day));
+};
+
+/** True the first time it is called for a day (used to avoid duplicate daily posts). */
+export const claimDailyPost = async (day: number): Promise<boolean> => {
+  const claimed = await redis.hSetNX(key.posted(day), 'post', '1');
+  await redis.expire(key.posted(day), KEEP_SECONDS);
+  return claimed === 1;
+};
+
+// ---------- reading and writing a run ----------
+
+const isNumberArray = (v: unknown): v is number[] =>
+  Array.isArray(v) && v.every((n) => typeof n === 'number');
+
+const isStatus = (v: unknown): v is RunStatus =>
+  v === 'walking' || v === 'won' || v === 'dead';
+
+/** Parses a stored run. Returns null if the data is missing or malformed. */
+const parseRun = (raw: string | undefined): Run | null => {
+  if (!raw) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (typeof v !== 'object' || v === null) return null;
+    const { day, pos, water, steps, path, wellsVisited, dryWells, status } = {
+      day: Reflect.get(v, 'day'),
+      pos: Reflect.get(v, 'pos'),
+      water: Reflect.get(v, 'water'),
+      steps: Reflect.get(v, 'steps'),
+      path: Reflect.get(v, 'path'),
+      wellsVisited: Reflect.get(v, 'wellsVisited'),
+      dryWells: Reflect.get(v, 'dryWells'),
+      status: Reflect.get(v, 'status'),
+    };
+    if (
+      typeof day === 'number' &&
+      typeof pos === 'number' &&
+      typeof water === 'number' &&
+      typeof steps === 'number' &&
+      isNumberArray(path) &&
+      isNumberArray(wellsVisited) &&
+      isNumberArray(dryWells) &&
+      isStatus(status)
+    ) {
+      return { day, pos, water, steps, path, wellsVisited, dryWells, status };
+    }
+  } catch {
+    // fall through
+  }
+  return null;
+};
+
+export const loadRun = async (day: number, userId: string) =>
+  parseRun(await redis.get(key.run(day, userId)));
+
+export const saveRun = async (userId: string, run: Run) => {
+  const k = key.run(run.day, userId);
+  await redis.set(k, JSON.stringify(run));
+  await redis.expire(k, KEEP_SECONDS);
+};
+
+// ---------- community aggregates ----------
+
+const uniqueTiles = (run: Run): number[] => [...new Set(run.path)];
+
+/**
+ * Add (+1) or remove (-1) a finished run from the community numbers.
+ * Used when a run ends and when a moderator resets their day.
+ */
+const applyAggregates = async (map: DayMap, run: Run, sign: 1 | -1) => {
+  const day = run.day;
+  const route = routeSignature(map, run);
+  await Promise.all([
+    ...uniqueTiles(run).map((t) =>
+      redis.hIncrBy(key.steps(day), String(t), sign)
+    ),
+    ...run.wellsVisited.map((t) =>
+      redis.hIncrBy(key.wells(day), `${t}:visits`, sign)
+    ),
+    ...run.dryWells.map((t) => redis.hIncrBy(key.wells(day), `${t}:dry`, sign)),
+    redis.hIncrBy(key.routes(day), route, sign),
+    redis.hIncrBy(key.stats(day), 'finished', sign),
+    redis.hIncrBy(
+      key.stats(day),
+      run.status === 'won' ? 'crossed' : 'died',
+      sign
+    ),
+    ...(run.status === 'dead'
+      ? [redis.hIncrBy(key.deaths(day), String(run.pos), sign)]
+      : []),
+  ]);
+  await Promise.all(
+    [key.steps, key.wells, key.routes, key.stats, key.deaths].map((k) =>
+      redis.expire(k(day), KEEP_SECONDS)
+    )
+  );
+};
+
+/** Count a finished run once. Safe if two requests finish the same run together. */
+export const recordFinish = async (map: DayMap, userId: string, run: Run) => {
+  const first = await redis.hSetNX(key.done(run.day), userId, '1');
+  if (first !== 1) return;
+  await applyAggregates(map, run, 1);
+  await redis.expire(key.done(run.day), KEEP_SECONDS);
+};
+
+/** Moderator reset: forget my run and take it out of the community numbers. */
+export const resetRun = async (map: DayMap, userId: string) => {
+  const day = map.day;
+  const run = await loadRun(day, userId);
+  const wasCounted = await redis.hDel(key.done(day), [userId]);
+  if (run && wasCounted > 0) await applyAggregates(map, run, -1);
+  await redis.hDel(key.commented(day), [userId]);
+  await redis.del(key.run(day, userId));
+};
+
+export const markCommented = async (day: number, userId: string) => {
+  const first = await redis.hSetNX(key.commented(day), userId, '1');
+  await redis.expire(key.commented(day), KEEP_SECONDS);
+  return first === 1;
+};
+
+export const unmarkCommented = async (day: number, userId: string) => {
+  await redis.hDel(key.commented(day), [userId]);
+};
+
+// ---------- building the answer for the client ----------
+
+const toCounts = (hash: Record<string, string>): number[] => {
+  const out = new Array<number>(TILE_COUNT).fill(0);
+  for (const [k, v] of Object.entries(hash)) {
+    const i = Number.parseInt(k, 10);
+    const n = Number.parseInt(v, 10);
+    if (Number.isInteger(i) && i >= 0 && i < TILE_COUNT && n > 0) out[i] = n;
+  }
+  return out;
+};
+
+const num = (v: string | undefined): number => {
+  const n = v ? Number.parseInt(v, 10) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+export const getCommunity = async (day: number): Promise<Community> => {
+  const stats = await redis.hGetAll(key.stats(day));
+  return {
+    finished: num(stats.finished),
+    crossed: num(stats.crossed),
+    died: num(stats.died),
+  };
+};
+
+export const isModerator = async (): Promise<boolean> => {
+  const { subredditName } = context;
+  if (!subredditName) return false;
+  const user = await reddit.getCurrentUser();
+  if (!user) return false;
+  const perms = await user.getModPermissionsForSubreddit(subredditName);
+  return perms.length > 0;
+};
+
+export const buildResult = async (
+  map: DayMap,
+  run: Run,
+  community: Community
+): Promise<ResultView | null> => {
+  if (run.status === 'walking') return null;
+  const route = routeSignature(map, run);
+  const routes = await redis.hGetAll(key.routes(run.day));
+  const same = Math.max(1, num(routes[route]));
+  const total = Math.max(same, community.finished);
+  return {
+    line: resultLine(run),
+    route,
+    routePct: Math.round((same / total) * 100),
+  };
+};
+
+export const buildGame = async (
+  day: number,
+  userId: string,
+  username: string,
+  run: Run
+): Promise<GameResponse> => {
+  const map = generateMap(day);
+  const visible = new Set(visibleTiles(map, run));
+  const [steps, deaths, wellHash, community, mod, commented] =
+    await Promise.all([
+      redis.hGetAll(key.steps(day)),
+      redis.hGetAll(key.deaths(day)),
+      redis.hGetAll(key.wells(day)),
+      getCommunity(day),
+      isModerator(),
+      redis.hGet(key.commented(day), userId),
+    ]);
+
+  const wells: WellStat[] = map.wells
+    .filter((t) => visible.has(t))
+    .map((tile) => {
+      const visits = num(wellHash[`${tile}:visits`]);
+      const dry = num(wellHash[`${tile}:dry`]);
+      return {
+        tile,
+        visits,
+        dryPct:
+          visits > 0
+            ? Math.round((Math.min(dry, visits) / visits) * 100)
+            : null,
+      };
+    });
+
+  const runView: RunView = {
+    pos: run.pos,
+    water: run.water,
+    steps: run.steps,
+    status: run.status,
+    path: run.path,
+    dryWells: run.dryWells,
+  };
+
+  return {
+    type: 'game',
+    day,
+    username,
+    isMod: mod,
+    tiles: map.tiles.map((t, i) => (visible.has(i) ? t : null)),
+    run: runView,
+    footprints: toCounts(steps),
+    deaths: toCounts(deaths),
+    wells,
+    community,
+    result: await buildResult(map, run, community),
+    commented: commented === '1',
+  };
+};
