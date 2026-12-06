@@ -20,6 +20,22 @@ export type Terrain = 'sand' | 'dune' | 'well' | 'oasis';
 export type Dir = 'up' | 'down' | 'left' | 'right';
 export type RunStatus = 'walking' | 'won' | 'dead';
 
+export type EncounterKind = 'thieves' | 'storm' | 'tent' | 'mirage';
+
+/** Something hidden on a tile. Same for every player on a given day. */
+export type Encounter = { tile: number; kind: EncounterKind };
+
+/** An encounter that waits for the player's choice. */
+export type Pending = { tile: number; kind: 'thieves' | 'tent' };
+
+export type Compass8 = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+
+export const THIEVES_PAY = 3;
+export const THIEVES_STEAL = 5;
+export const TEA_GAIN = 2;
+/** The caravan is pushed this many tiles by a sandstorm. */
+export const STORM_PUSH = 2;
+
 export type DayMap = {
   day: number;
   /** Row-major, index = row * GRID + col. Row 0 is the top (north). */
@@ -31,6 +47,8 @@ export type DayMap = {
   wells: number[];
   /** Probability (0..1) that a given player finds wells[i] dry. */
   dryChance: number[];
+  /** Hidden encounters, sorted by tile. */
+  encounters: Encounter[];
 };
 
 export type Run = {
@@ -46,6 +64,14 @@ export type Run = {
   wellsVisited: number[];
   /** Subset of wellsVisited that were dry for this player. */
   dryWells: number[];
+  /** An encounter waiting for a choice. The caravan cannot move until it is settled. */
+  pending: Pending | null;
+  /** Encounter tiles already met (they do not trigger twice). */
+  done: number[];
+  /** Tiles whose footprints a sandstorm erased. They do not count for the community. */
+  erased: number[];
+  /** What the nomad's tea told you: the direction of the oasis at that moment. */
+  nomad: Compass8 | null;
   status: RunStatus;
 };
 
@@ -53,7 +79,23 @@ export type MoveResult =
   { ok: true; run: Run; event: MoveEvent } | { ok: false; reason: string };
 
 export type MoveEvent =
-  'step' | 'well-water' | 'well-dry' | 'well-empty' | 'won' | 'died';
+  | 'step'
+  | 'well-water'
+  | 'well-dry'
+  | 'well-empty'
+  | 'encounter'
+  | 'storm'
+  | 'mirage'
+  | 'won'
+  | 'died';
+
+export type Choice = 'pay' | 'run' | 'tea' | 'skip';
+
+export type ChoiceEvent =
+  'paid' | 'escaped' | 'robbed' | 'tea' | 'skipped' | 'died';
+
+export type ChoiceResult =
+  { ok: true; run: Run; event: ChoiceEvent } | { ok: false; reason: string };
 
 // ---------- grid helpers ----------
 
@@ -96,8 +138,11 @@ export const dirBetween = (from: number, to: number): Dir | null => {
   return null;
 };
 
-const manhattan = (a: number, b: number): number =>
+/** Straight-line distance in tiles (rows plus columns). */
+export const manhattanOf = (a: number, b: number): number =>
   Math.abs(rowOf(a) - rowOf(b)) + Math.abs(colOf(a) - colOf(b));
+
+const manhattan = manhattanOf;
 
 /** Water it costs to step onto a tile. */
 export const stepCost = (t: Terrain): number => (t === 'dune' ? 2 : 1);
@@ -138,7 +183,8 @@ const randInt = (rng: () => number, maxExclusive: number): number =>
 export const cheapestCrossing = (
   tiles: Terrain[],
   from: number,
-  to: number
+  to: number,
+  blocked?: ReadonlySet<number>
 ): { cost: number; path: number[] } => {
   const dist = new Array<number>(TILE_COUNT).fill(Infinity);
   const prev = new Array<number>(TILE_COUNT).fill(-1);
@@ -153,6 +199,7 @@ export const cheapestCrossing = (
         return { cost: d, path };
       }
       for (const n of neighbours(u)) {
+        if (blocked?.has(n)) continue;
         const alt = d + stepCost(tiles[n] ?? 'sand');
         if (alt < (dist[n] ?? Infinity)) {
           dist[n] = alt;
@@ -279,8 +326,108 @@ const buildCandidate = (
     () => Math.round((0.2 + rng() * 0.4) * 100) / 100
   );
 
-  return { day, tiles, camp, oasis, wells, dryChance };
+  return { day, tiles, camp, oasis, wells, dryChance, encounters: [] };
 };
+
+// ---------- encounters ----------
+
+const ENCOUNTER_COUNTS: Record<Tier, Record<EncounterKind, number>> = {
+  easy: { thieves: 2, storm: 1, tent: 2, mirage: 1 },
+  normal: { thieves: 3, storm: 2, tent: 2, mirage: 1 },
+  hard: { thieves: 4, storm: 2, tent: 1, mirage: 2 },
+};
+
+const KINDS: EncounterKind[] = ['thieves', 'storm', 'tent', 'mirage'];
+
+/** With the encounter tiles blocked there must still be a route no dearer than this. */
+export const avoidCostLimit = (tier: Tier): number =>
+  TIER_RULES[tier].maxCost + 1;
+
+/**
+ * Hide encounters on the map. Most sit near the cheapest route so they matter; none are
+ * near the start or the oasis, and they keep apart. Returns null if they do not fit, or
+ * if they would block every reasonable route (the map must stay solvable).
+ */
+const withEncounters = (
+  map: DayMap,
+  route: number[],
+  attempt: number,
+  tier: Tier
+): DayMap | null => {
+  const rng = mulberry32(hashString(`encounters:${map.day}:${attempt}`));
+  const routeDist = Array.from({ length: TILE_COUNT }, (_, i) =>
+    route.reduce((best, t) => Math.min(best, manhattan(i, t)), Infinity)
+  );
+  const placed: Encounter[] = [];
+  const free = (i: number): boolean =>
+    (map.tiles[i] === 'sand' || map.tiles[i] === 'dune') &&
+    manhattan(i, map.camp) >= 4 &&
+    manhattan(i, map.oasis) >= 3 &&
+    placed.every((e) => manhattan(e.tile, i) >= 3);
+
+  for (const kind of KINDS) {
+    for (let n = 0; n < ENCOUNTER_COUNTS[tier][kind]; n++) {
+      let tile = -1;
+      for (let tries = 0; tries < 80 && tile < 0; tries++) {
+        const i = randInt(rng, TILE_COUNT);
+        if (!free(i)) continue;
+        const d = routeDist[i] ?? Infinity;
+        if (kind === 'mirage') {
+          // A lure: off the route but not too far, never close to the real oasis.
+          if (d >= 2 && d <= 6 && manhattan(i, map.oasis) >= 5) tile = i;
+        } else if (tries < 50 ? d <= 1 : true) {
+          tile = i;
+        }
+      }
+      if (tile < 0) return null;
+      placed.push({ tile, kind });
+    }
+  }
+  placed.sort((a, b) => a.tile - b.tile);
+
+  const blocked = new Set(placed.map((e) => e.tile));
+  const around = cheapestCrossing(map.tiles, map.camp, map.oasis, blocked);
+  if (around.cost > avoidCostLimit(tier)) return null;
+  return { ...map, encounters: placed };
+};
+
+/** Direction of one point from another, in 8 compass points (up on the map = north). */
+export const compass8 = (from: number, to: number): Compass8 => {
+  const dx = colOf(to) - colOf(from);
+  const dy = rowOf(from) - rowOf(to); // north is positive
+  const angle = (Math.atan2(dx, dy) * 180) / Math.PI; // 0 = north, 90 = east
+  const points: Compass8[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return points[((Math.round(angle / 45) % 8) + 8) % 8] ?? 'N';
+};
+
+export const COMPASS_TEXT: Record<Compass8, string> = {
+  N: 'north',
+  NE: 'north-east',
+  E: 'east',
+  SE: 'south-east',
+  S: 'south',
+  SW: 'south-west',
+  W: 'west',
+  NW: 'north-west',
+};
+
+/** Which way a sandstorm on this tile blows: the same for every player, every time. */
+export const stormDirection = (map: DayMap, tile: number): Dir => {
+  const roomy = DIRS.filter((d) => {
+    const first = stepFrom(tile, d);
+    return first !== null && stepFrom(first, d) !== null;
+  });
+  const pool = roomy.length > 0 ? roomy : DIRS;
+  return pool[hashString(`storm:${map.day}:${tile}`) % pool.length] ?? 'up';
+};
+
+/** Does this player escape the thieves here? Stable across restarts. */
+export const escapesThieves = (
+  map: DayMap,
+  userKey: string,
+  tile: number
+): boolean =>
+  mulberry32(hashString(`run:${map.day}:${userKey}:${tile}`))() < 0.5;
 
 /** Wells within a short detour of the cheapest route: the "detour or not?" choice. */
 export const wellsNearRoute = (map: DayMap, route: number[]): number =>
@@ -292,7 +439,8 @@ const cache = new Map<number, DayMap>();
 export const generateMap = (day: number): DayMap => {
   const cached = cache.get(day);
   if (cached) return cached;
-  const rules = TIER_RULES[tierForDay(day)];
+  const tier = tierForDay(day);
+  const rules = TIER_RULES[tier];
   let found: DayMap | null = null;
   for (let attempt = 0; attempt < 6000 && !found; attempt++) {
     const map = buildCandidate(day, attempt, rules);
@@ -303,7 +451,7 @@ export const generateMap = (day: number): DayMap => {
       cost <= rules.maxCost &&
       wellsNearRoute(map, path) >= 3
     ) {
-      found = map;
+      found = withEncounters(map, path, attempt, tier);
     }
   }
   if (!found) {
@@ -351,12 +499,17 @@ export const newRun = (map: DayMap): Run => ({
   path: [map.camp],
   wellsVisited: [],
   dryWells: [],
+  pending: null,
+  done: [],
+  erased: [],
+  nomad: null,
   status: 'walking',
 });
 
 /**
- * Move one tile. Order: pay the step, drink from a fresh live well, then
- * check the oasis (win) and water (death). A well reached with the last drop saves you.
+ * Move one tile. Order: pay the step, drink from a fresh live well, check the oasis (win)
+ * and water (death), then meet whatever is hidden on the tile. A well reached with the
+ * last drop saves you. While an encounter waits for a choice, the caravan cannot move.
  */
 export const applyMove = (
   map: DayMap,
@@ -366,6 +519,7 @@ export const applyMove = (
 ): MoveResult => {
   if (run.status !== 'walking')
     return { ok: false, reason: 'The journey is over' };
+  if (run.pending) return { ok: false, reason: 'Make your choice first' };
   const next = stepFrom(run.pos, dir);
   if (next === null) return { ok: false, reason: 'Edge of the map' };
   const terrain = map.tiles[next] ?? 'sand';
@@ -378,6 +532,8 @@ export const applyMove = (
     path: [...run.path, next],
     wellsVisited: [...run.wellsVisited],
     dryWells: [...run.dryWells],
+    done: [...run.done],
+    erased: [...run.erased],
   };
 
   let event: MoveEvent = 'step';
@@ -399,13 +555,84 @@ export const applyMove = (
   if (terrain === 'oasis') {
     moved.water = Math.max(0, moved.water);
     moved.status = 'won';
-    event = 'won';
-  } else if (moved.water <= 0) {
+    return { ok: true, run: moved, event: 'won' };
+  }
+  if (moved.water <= 0) {
     moved.water = 0;
     moved.status = 'dead';
-    event = 'died';
+    return { ok: true, run: moved, event: 'died' };
+  }
+
+  const found = map.encounters.find((e) => e.tile === next);
+  if (found && !moved.done.includes(next)) {
+    moved.done.push(next);
+    if (found.kind === 'thieves' || found.kind === 'tent') {
+      moved.pending = { tile: next, kind: found.kind };
+      event = 'encounter';
+    } else if (found.kind === 'mirage') {
+      event = 'mirage';
+    } else {
+      // Sandstorm (irifi): erase the footprints so far and blow the caravan along.
+      moved.erased = [...new Set([...run.path, next])];
+      const dirOfStorm = stormDirection(map, next);
+      for (let k = 0; k < STORM_PUSH; k++) {
+        const ahead = stepFrom(moved.pos, dirOfStorm);
+        if (ahead === null) break;
+        moved.pos = ahead;
+        moved.path.push(ahead);
+      }
+      event = 'storm';
+      if (map.tiles[moved.pos] === 'oasis') {
+        moved.status = 'won';
+        event = 'won';
+      }
+    }
   }
   return { ok: true, run: moved, event };
+};
+
+/**
+ * Settle the encounter the caravan stands on. Thieves: pay or run (`escapes` says whether
+ * this player's run succeeds). Tent: drink tea (+water and a direction) or keep walking.
+ */
+export const applyChoice = (
+  map: DayMap,
+  run: Run,
+  choice: Choice,
+  escapes: boolean
+): ChoiceResult => {
+  const { pending } = run;
+  if (run.status !== 'walking' || !pending) {
+    return { ok: false, reason: 'Nothing to decide' };
+  }
+  const moved: Run = { ...run, pending: null };
+
+  if (pending.kind === 'thieves') {
+    if (choice === 'pay') {
+      if (run.water <= THIEVES_PAY)
+        return { ok: false, reason: 'Not enough water to pay' };
+      moved.water = run.water - THIEVES_PAY;
+      return { ok: true, run: moved, event: 'paid' };
+    }
+    if (choice === 'run') {
+      if (escapes) return { ok: true, run: moved, event: 'escaped' };
+      moved.water = Math.max(0, run.water - THIEVES_STEAL);
+      if (moved.water === 0) {
+        moved.status = 'dead';
+        return { ok: true, run: moved, event: 'died' };
+      }
+      return { ok: true, run: moved, event: 'robbed' };
+    }
+    return { ok: false, reason: 'Pay or run' };
+  }
+
+  if (choice === 'tea') {
+    moved.water = Math.min(maxWater(run.camels), run.water + TEA_GAIN);
+    moved.nomad = compass8(run.pos, map.oasis);
+    return { ok: true, run: moved, event: 'tea' };
+  }
+  if (choice === 'skip') return { ok: true, run: moved, event: 'skipped' };
+  return { ok: false, reason: 'Drink tea or keep walking' };
 };
 
 /** The eight tiles around a tile, plus the tile itself, kept inside the grid. */
@@ -517,10 +744,12 @@ export type CounterOp = { hash: HashName; field: string };
  * reset can undo it exactly by applying the same list with -1.
  */
 export const finishOps = (map: DayMap, run: Run): CounterOp[] => [
-  ...[...new Set(run.path)].map((t) => ({
-    hash: 'steps' as const,
-    field: String(t),
-  })),
+  ...[...new Set(run.path)]
+    .filter((t) => !run.erased.includes(t))
+    .map((t) => ({
+      hash: 'steps' as const,
+      field: String(t),
+    })),
   ...run.wellsVisited.map((t) => ({
     hash: 'wells' as const,
     field: `${t}:visits`,

@@ -1,5 +1,17 @@
 import { DAY_ONE_UTC } from './puzzle';
-import type { Dir, Hint, RunStatus, StepKind, Terrain } from './puzzle';
+import type {
+  Choice,
+  ChoiceEvent,
+  Compass8,
+  Dir,
+  EncounterKind,
+  Hint,
+  MoveEvent,
+  Pending,
+  RunStatus,
+  StepKind,
+  Terrain,
+} from './puzzle';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -32,6 +44,20 @@ export type RunView = {
   path: number[];
   /** Wells this player found dry. */
   dryWells: number[];
+  /** An encounter waiting for a choice: the choice card is shown. */
+  pending: Pending | null;
+  /** Tiles whose footprints a sandstorm erased (no hoof marks drawn there). */
+  erased: number[];
+  /** The direction the nomad's tea pointed to, if you drank it. */
+  nomad: Compass8 | null;
+};
+
+/** An encounter the player may know about. Thieves and storms stay hidden until met. */
+export type EncounterView = {
+  tile: number;
+  kind: EncounterKind;
+  /** Already met. A mirage that is not done still glows like an oasis. */
+  done: boolean;
 };
 
 export type WellStat = {
@@ -77,6 +103,8 @@ export type GameResponse = {
   footprints: number[];
   /** TILE_COUNT entries: caravans lost on each tile today. */
   deaths: number[];
+  /** Tents next to you, mirages (they glow from afar), and encounters already met. */
+  encounters: EncounterView[];
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
   /** The subreddit this post lives in (for the join prompt). */
@@ -91,7 +119,15 @@ export type MoveRequest = { dir: Dir };
 
 export type MoveResponse = {
   type: 'move';
-  event: 'step' | 'well-water' | 'well-dry' | 'well-empty' | 'won' | 'died';
+  event: MoveEvent;
+  game: GameResponse;
+};
+
+export type ChooseRequest = { choice: Choice };
+
+export type ChooseResponse = {
+  type: 'choose';
+  event: ChoiceEvent;
   game: GameResponse;
 };
 

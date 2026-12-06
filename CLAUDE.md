@@ -9,8 +9,8 @@ browser APIs).
 ## Game design (v2: exploration adventure; v1 classic is the git tag `v1-classic`)
 
 The player feels lost in a big desert. Built in 4 parts, one commit each:
-**Part 1 exploration (done)**, Part 2 encounters, Part 3 camels as lives, Part 4 community
-encounter stats and travelers' signs.
+**Part 1 exploration (done)**, **Part 2 encounters (done)**, Part 3 camels as lives, Part 4
+community encounter stats and travelers' signs.
 
 - One 15×15 desert per UTC day, the same for every player. Day #1 = 2026-12-06 UTC
   (`getDayNumber` in `src/shared/api.ts`). Tiles are always square.
@@ -25,6 +25,23 @@ encounter stats and travelers' signs.
   the guide says it in a speech bubble, by straight-line distance to the oasis: far (>9)
   "The air is dry and burning...", near (5-9) "I smell humidity...", close (<=4) "I hear
   birds!".
+- **Encounters** (Part 2): hidden on the map, the same for every player each day
+  (`withEncounters` in `src/shared/puzzle.ts`). Easy day: 2 thieves, 1 storm, 2 tents, 1
+  mirage; normal 3/2/2/1; hard 4/2/1/2. They sit on sand or dunes, 4+ tiles from the start,
+  3+ from the oasis, 3+ apart, mostly near the cheapest route. Every map keeps a route that
+  meets none of them and still costs at most `avoidCostLimit` (max cost + 1). Thieves and
+  storms look like plain sand until met; tents show when seen; **mirages glow from afar**
+  like a lake (the real oasis never glows) and look like the oasis when seen.
+  - Thieves: a card with "Pay 3 water" (not allowed with 3 or less) or "Run" (50% escape,
+    50% they take 5 water; the roll is stable per player, like wells). Water 0 = death.
+  - Sandstorm (irifi): no choice. Pushes the caravan 2 tiles, the same way for everyone
+    (`stormDirection`), free of charge. Erases your footprints so far (`run.erased`): no
+    hoof marks, and they do not count for the community.
+  - Nomad tent: "Drink atay (tea)" gives +2 water and the compass direction of the oasis
+    (`run.nomad`, shown as a compass chip), or "Keep walking".
+  - Mirage: arriving shows it was fake (dry cracked ground). No win, no extra cost.
+  - While a choice card is open (`run.pending`) the caravan cannot move. Settle it with
+    `POST /api/choose` (`applyChoice`). Met encounters are in `run.done`.
 - Water: each camel carries 8, so max water = camels * 8 (24 now). A sand step costs 1, a
   dune step costs 2, a well step costs 1.
 - Wells give +4 (up to the max) the first time you step on one. Each well has a daily dry
@@ -92,11 +109,11 @@ encounter stats and travelers' signs.
   `applyMove`, `visibleTiles`, `isWellDryFor`, `routeSignature` and `resultLine`.
   The tests are in `puzzle.test.ts` (`npm run test:unit`).
 - `src/shared/api.ts`: request and response types shared by client and server.
-- `src/server/routes/api.ts`: all `/api/*` routes. The server is authoritative:
+- `src/server/routes/api.ts`: all `/api/*` routes (`/game`, `/move`, `/choose`, `/reset`, `/comment`, `/join`, `/splash`). The server is authoritative:
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number; all keys start with `s2:`, bump it when rules change)
+## Redis keys (`d` = day number; all keys start with `s3:`, bump it when rules change)
 
 | Key                  | Type                                         | Meaning                                        |
 | -------------------- | -------------------------------------------- | ---------------------------------------------- |

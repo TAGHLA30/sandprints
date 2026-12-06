@@ -8,7 +8,17 @@ import {
   TILE_COUNT,
   TIER_RULES,
   WELL_GAIN,
+  THIEVES_PAY,
+  THIEVES_STEAL,
+  TEA_GAIN,
+  STORM_PUSH,
+  applyChoice,
   applyMove,
+  avoidCostLimit,
+  compass8,
+  stormDirection,
+  stepFrom,
+  manhattanOf,
   cheapestCrossing,
   colOf,
   finishOps,
@@ -27,7 +37,7 @@ import {
   visibleTiles,
   wellsNearRoute,
 } from './puzzle.ts';
-import type { DayMap, Dir, Run, Terrain } from './puzzle.ts';
+import type { DayMap, Dir, Encounter, Run, Terrain } from './puzzle.ts';
 
 const never = () => false;
 const always = () => true;
@@ -36,7 +46,10 @@ const MID = Math.floor(GRID / 2);
 const BOTTOM = GRID - 1;
 
 /** A hand-built all-sand map: start bottom-middle, oasis top-middle (14 steps straight up). */
-const testMap = (extra: Record<number, Terrain> = {}): DayMap => {
+const testMap = (
+  extra: Record<number, Terrain> = {},
+  encounters: Encounter[] = []
+): DayMap => {
   const tiles: Terrain[] = new Array<Terrain>(TILE_COUNT).fill('sand');
   const camp = toIndex(BOTTOM, MID);
   const oasis = toIndex(0, MID);
@@ -47,7 +60,15 @@ const testMap = (extra: Record<number, Terrain> = {}): DayMap => {
     if (t === 'well') wells.push(Number(k));
   }
   wells.sort((a, b) => a - b);
-  return { day: 1, tiles, camp, oasis, wells, dryChance: wells.map(() => 0.5) };
+  return {
+    day: 1,
+    tiles,
+    camp,
+    oasis,
+    wells,
+    dryChance: wells.map(() => 0.5),
+    encounters,
+  };
 };
 
 const walk = (map: DayMap, dirs: Dir[], isDry = never): Run => {
@@ -339,5 +360,214 @@ describe('community counters', () => {
       ops.filter((o) => o.hash === 'stats' && o.field === 'died').length,
       1
     );
+  });
+});
+
+const stood = (map: DayMap, dirs: Dir[], isDry = never): Run =>
+  walk(map, dirs, isDry);
+
+describe('encounters on the map', () => {
+  it('are placed fairly and every map stays solvable around them', () => {
+    const counts = { easy: 6, normal: 8, hard: 9 };
+    for (let day = 1; day <= 730; day++) {
+      const m = generateMap(day);
+      const tier = tierForDay(day);
+      assert.equal(m.encounters.length, counts[tier], `day ${day} count`);
+      for (const e of m.encounters) {
+        assert.ok(m.tiles[e.tile] === 'sand' || m.tiles[e.tile] === 'dune');
+        assert.ok(manhattanOf(e.tile, m.camp) >= 4, `day ${day} near start`);
+        assert.ok(manhattanOf(e.tile, m.oasis) >= 3, `day ${day} near oasis`);
+      }
+      for (const a of m.encounters) {
+        for (const b of m.encounters) {
+          if (a !== b) assert.ok(manhattanOf(a.tile, b.tile) >= 3);
+        }
+      }
+      // A route that meets no encounter at all still leaves water to spare.
+      const around = cheapestCrossing(
+        m.tiles,
+        m.camp,
+        m.oasis,
+        new Set(m.encounters.map((e) => e.tile))
+      );
+      assert.ok(around.cost <= avoidCostLimit(tier), `day ${day} avoid cost`);
+      assert.ok(START_WATER - around.cost >= 2, `day ${day} avoid margin`);
+    }
+  });
+
+  it('are the same for everyone and different from day to day', () => {
+    assert.deepEqual(generateMap(9).encounters, generateMap(9).encounters);
+    assert.notDeepEqual(generateMap(9).encounters, generateMap(10).encounters);
+  });
+
+  it('every kind shows up on a normal day', () => {
+    const kinds = new Set(generateMap(3).encounters.map((e) => e.kind));
+    assert.deepEqual([...kinds].sort(), ['mirage', 'storm', 'tent', 'thieves']);
+  });
+});
+
+describe('thieves', () => {
+  const tile = toIndex(BOTTOM - 4, MID);
+  const map = () => testMap({}, [{ tile, kind: 'thieves' }]);
+
+  it('block the way until you choose', () => {
+    const run = stood(map(), repeat('up', 4));
+    assert.deepEqual(run.pending, { tile, kind: 'thieves' });
+    assert.equal(applyMove(map(), run, 'up', never).ok, false);
+  });
+
+  it('paying costs 3 water', () => {
+    const run = stood(map(), repeat('up', 4));
+    const r = applyChoice(map(), run, 'pay', false);
+    assert.ok(r.ok && r.event === 'paid');
+    if (r.ok) {
+      assert.equal(r.run.water, START_WATER - 4 - THIEVES_PAY);
+      assert.equal(r.run.pending, null);
+      assert.equal(applyMove(map(), r.run, 'up', never).ok, true);
+    }
+  });
+
+  it('you cannot pay with 3 water or less', () => {
+    const run = { ...stood(map(), repeat('up', 4)), water: THIEVES_PAY };
+    assert.equal(applyChoice(map(), run, 'pay', false).ok, false);
+  });
+
+  it('running either escapes or loses 5 water', () => {
+    const run = stood(map(), repeat('up', 4));
+    const away = applyChoice(map(), run, 'run', true);
+    assert.ok(away.ok && away.event === 'escaped');
+    if (away.ok) assert.equal(away.run.water, run.water);
+    const robbed = applyChoice(map(), run, 'run', false);
+    assert.ok(robbed.ok && robbed.event === 'robbed');
+    if (robbed.ok) assert.equal(robbed.run.water, run.water - THIEVES_STEAL);
+  });
+
+  it('thieves can take your last drop', () => {
+    const run = { ...stood(map(), repeat('up', 4)), water: 4 };
+    const r = applyChoice(map(), run, 'run', false);
+    assert.ok(r.ok && r.event === 'died');
+    if (r.ok) assert.equal(r.run.status, 'dead');
+  });
+
+  it('only trigger once', () => {
+    const run = stood(map(), repeat('up', 4));
+    const r = applyChoice(map(), run, 'pay', false);
+    assert.ok(r.ok);
+    if (r.ok) {
+      const back = walk2(map(), r.run, ['down', 'up']);
+      assert.equal(back.pending, null);
+    }
+  });
+});
+
+const walk2 = (map: DayMap, from: Run, dirs: Dir[]): Run => {
+  let run = from;
+  for (const d of dirs) {
+    const r = applyMove(map, run, d, never);
+    assert.ok(r.ok, `move ${d} failed`);
+    run = r.run;
+  }
+  return run;
+};
+
+describe('sandstorm (irifi)', () => {
+  const tile = toIndex(BOTTOM - 4, MID);
+  const map = () => testMap({}, [{ tile, kind: 'storm' }]);
+
+  it('pushes the caravan 2 tiles the same way for everyone, free of charge', () => {
+    const m = map();
+    const dir = stormDirection(m, tile);
+    assert.equal(dir, stormDirection(m, tile));
+    const run = stood(m, repeat('up', 4));
+    const first = stepFrom(tile, dir);
+    const second = first === null ? null : stepFrom(first, dir);
+    assert.equal(run.pos, second);
+    assert.equal(run.water, START_WATER - 4);
+    assert.equal(run.steps, 4);
+    assert.equal(run.path.slice(-STORM_PUSH - 1)[0], tile);
+    assert.equal(run.pending, null);
+  });
+
+  it('erases your footprints, so they do not count for the community', () => {
+    const run = stood(map(), repeat('up', 4));
+    assert.ok(run.erased.includes(toIndex(BOTTOM - 1, MID)));
+    const ops = finishOps(map(), { ...run, status: 'dead' });
+    assert.equal(
+      ops.filter(
+        (o) =>
+          o.hash === 'steps' && o.field === String(toIndex(BOTTOM - 1, MID))
+      ).length,
+      0
+    );
+  });
+
+  it('always has room to blow two tiles', () => {
+    for (let day = 1; day <= 60; day++) {
+      const m = generateMap(day);
+      for (const e of m.encounters.filter((x) => x.kind === 'storm')) {
+        const dir = stormDirection(m, e.tile);
+        const first = stepFrom(e.tile, dir);
+        assert.ok(first !== null && stepFrom(first, dir) !== null);
+      }
+    }
+  });
+});
+
+describe('nomad tent', () => {
+  const tile = toIndex(BOTTOM - 3, MID);
+  const map = () => testMap({}, [{ tile, kind: 'tent' }]);
+
+  it('tea gives water (up to the max) and the direction of the oasis', () => {
+    const run = stood(map(), repeat('up', 3));
+    assert.deepEqual(run.pending, { tile, kind: 'tent' });
+    const r = applyChoice(map(), run, 'tea', false);
+    assert.ok(r.ok && r.event === 'tea');
+    if (r.ok) {
+      assert.equal(r.run.water, Math.min(maxWater(3), run.water + TEA_GAIN));
+      assert.equal(r.run.nomad, 'N');
+    }
+  });
+
+  it('you can keep walking without tea', () => {
+    const run = stood(map(), repeat('up', 3));
+    const r = applyChoice(map(), run, 'skip', false);
+    assert.ok(r.ok && r.event === 'skipped');
+    if (r.ok) {
+      assert.equal(r.run.water, run.water);
+      assert.equal(r.run.nomad, null);
+    }
+  });
+
+  it('thieves choices do not work at a tent', () => {
+    const run = stood(map(), repeat('up', 3));
+    assert.equal(applyChoice(map(), run, 'pay', false).ok, false);
+  });
+});
+
+describe('mirage', () => {
+  it('is a fake oasis: arriving is no win and costs nothing extra', () => {
+    const tile = toIndex(BOTTOM - 5, MID);
+    const m = testMap({}, [{ tile, kind: 'mirage' }]);
+    const run = stood(m, repeat('up', 5));
+    assert.equal(run.status, 'walking');
+    assert.equal(run.pending, null);
+    assert.equal(run.water, START_WATER - 5);
+    assert.ok(run.done.includes(tile));
+    const r = applyMove(m, stood(m, repeat('up', 4)), 'up', never);
+    assert.ok(r.ok && r.event === 'mirage');
+  });
+});
+
+describe('compass', () => {
+  it('names 8 directions, north is up the map', () => {
+    const at = (r: number, c: number) => toIndex(r, c);
+    assert.equal(compass8(at(7, 7), at(0, 7)), 'N');
+    assert.equal(compass8(at(7, 7), at(0, 14)), 'NE');
+    assert.equal(compass8(at(7, 7), at(7, 14)), 'E');
+    assert.equal(compass8(at(7, 7), at(14, 14)), 'SE');
+    assert.equal(compass8(at(7, 7), at(14, 7)), 'S');
+    assert.equal(compass8(at(7, 7), at(14, 0)), 'SW');
+    assert.equal(compass8(at(7, 7), at(7, 0)), 'W');
+    assert.equal(compass8(at(7, 7), at(0, 0)), 'NW');
   });
 });

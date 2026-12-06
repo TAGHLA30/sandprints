@@ -2,6 +2,7 @@ import { context, reddit, redis } from '@devvit/web/server';
 import { getDayNumber } from '../../shared/api';
 import type {
   Community,
+  EncounterView,
   GameResponse,
   ResultView,
   RunView,
@@ -19,12 +20,18 @@ import {
   shareText,
   visibleTiles,
 } from '../../shared/puzzle';
-import type { DayMap, Run, RunStatus } from '../../shared/puzzle';
+import type {
+  Compass8,
+  DayMap,
+  Pending,
+  Run,
+  RunStatus,
+} from '../../shared/puzzle';
 
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** Bump the prefix when the rules change so old data cannot mix with new runs. */
-const V = 's2';
+const V = 's3';
 
 const key = {
   run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
@@ -70,6 +77,21 @@ const isNumberArray = (v: unknown): v is number[] =>
 const isStatus = (v: unknown): v is RunStatus =>
   v === 'walking' || v === 'won' || v === 'dead';
 
+const COMPASS: Compass8[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+const isNomad = (v: unknown): v is Compass8 | null =>
+  v === null || COMPASS.some((c) => c === v);
+
+const isPending = (v: unknown): v is Pending | null => {
+  if (v === null) return true;
+  if (typeof v !== 'object') return false;
+  const kind = Reflect.get(v, 'kind');
+  return (
+    typeof Reflect.get(v, 'tile') === 'number' &&
+    (kind === 'thieves' || kind === 'tent')
+  );
+};
+
 /** Parses a stored run. Returns null if the data is missing or malformed. */
 const parseRun = (raw: string | undefined): Run | null => {
   if (!raw) return null;
@@ -85,6 +107,10 @@ const parseRun = (raw: string | undefined): Run | null => {
       path,
       wellsVisited,
       dryWells,
+      pending,
+      done,
+      erased,
+      nomad,
       status,
     } = {
       day: Reflect.get(v, 'day'),
@@ -95,6 +121,10 @@ const parseRun = (raw: string | undefined): Run | null => {
       path: Reflect.get(v, 'path'),
       wellsVisited: Reflect.get(v, 'wellsVisited'),
       dryWells: Reflect.get(v, 'dryWells'),
+      pending: Reflect.get(v, 'pending'),
+      done: Reflect.get(v, 'done'),
+      erased: Reflect.get(v, 'erased'),
+      nomad: Reflect.get(v, 'nomad'),
       status: Reflect.get(v, 'status'),
     };
     if (
@@ -106,6 +136,10 @@ const parseRun = (raw: string | undefined): Run | null => {
       isNumberArray(path) &&
       isNumberArray(wellsVisited) &&
       isNumberArray(dryWells) &&
+      isNumberArray(done) &&
+      isNumberArray(erased) &&
+      isPending(pending) &&
+      isNomad(nomad) &&
       isStatus(status)
     ) {
       return {
@@ -117,6 +151,10 @@ const parseRun = (raw: string | undefined): Run | null => {
         path,
         wellsVisited,
         dryWells,
+        pending,
+        done,
+        erased,
+        nomad,
         status,
       };
     }
@@ -280,6 +318,20 @@ export const buildGame = async (
     };
   });
 
+  // Thieves and storms stay hidden until met. Tents show when seen, mirages glow from afar.
+  const encounters: EncounterView[] = map.encounters
+    .filter(
+      (e) =>
+        e.kind === 'mirage' ||
+        run.done.includes(e.tile) ||
+        (e.kind === 'tent' && visible.has(e.tile))
+    )
+    .map((e) => ({
+      tile: e.tile,
+      kind: e.kind,
+      done: run.done.includes(e.tile),
+    }));
+
   const runView: RunView = {
     pos: run.pos,
     water: run.water,
@@ -289,6 +341,9 @@ export const buildGame = async (
     status: run.status,
     path: run.path,
     dryWells: run.dryWells,
+    pending: run.pending,
+    erased: run.erased,
+    nomad: run.nomad,
   };
 
   return {
@@ -301,6 +356,7 @@ export const buildGame = async (
     hint: hintFor(map, run.pos),
     footprints: toCounts(steps),
     deaths: toCounts(deaths),
+    encounters,
     wells,
     subreddit: context.subredditName ?? '',
     community,

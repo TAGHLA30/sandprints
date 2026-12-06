@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { context, reddit } from '@devvit/web/server';
 import type {
+  ChooseResponse,
   CommentResponse,
   JoinResponse,
   ErrorResponse,
@@ -11,11 +12,14 @@ import type {
 } from '../../shared/api';
 import {
   DIRS,
+  applyChoice,
   applyMove,
+  escapesThieves,
   generateMap,
   isWellDryFor,
   newRun,
 } from '../../shared/puzzle';
+import type { Choice } from '../../shared/puzzle';
 import {
   buildGame,
   buildResult,
@@ -31,6 +35,8 @@ import {
 } from '../core/game';
 
 export const api = new Hono();
+
+const CHOICES: Choice[] = ['pay', 'run', 'tea', 'skip'];
 
 const fail = (message: string): ErrorResponse => ({ status: 'error', message });
 
@@ -110,6 +116,54 @@ api.post('/move', async (c) => {
   } catch (error) {
     console.error('API move error:', error);
     return c.json<ErrorResponse>(fail('Move failed'), 500);
+  }
+});
+
+/** Settle the encounter the caravan stands on (pay or run, drink tea or keep walking). */
+api.post('/choose', async (c) => {
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const wanted =
+      typeof body === 'object' && body !== null
+        ? Reflect.get(body, 'choice')
+        : null;
+    const choice = CHOICES.find((x) => x === wanted);
+    if (!choice) return c.json<ErrorResponse>(fail('Bad choice'), 400);
+
+    const day = await dayForPost();
+    const map = generateMap(day);
+    const run = await loadRun(day, player.userId);
+    if (!run) return c.json<ErrorResponse>(fail('Nothing to decide'), 400);
+
+    const result = applyChoice(
+      map,
+      run,
+      choice,
+      escapesThieves(map, player.userId, run.pending?.tile ?? run.pos)
+    );
+    if (!result.ok) return c.json<ErrorResponse>(fail(result.reason), 400);
+
+    await saveRun(player.userId, result.run);
+    if (result.run.status !== 'walking') {
+      await recordFinish(map, player.userId, result.run);
+    }
+    const game = await buildGame(
+      day,
+      player.userId,
+      player.username,
+      result.run
+    );
+    return c.json<ChooseResponse>({
+      type: 'choose',
+      event: result.event,
+      game,
+    });
+  } catch (error) {
+    console.error('API choose error:', error);
+    return c.json<ErrorResponse>(fail('Choice failed'), 500);
   }
 });
 

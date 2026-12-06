@@ -1,23 +1,63 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@devvit/web/client';
 import type {
+  ChooseResponse,
   CommentResponse,
   ErrorResponse,
   GameResponse,
   MoveResponse,
   ResetResponse,
 } from '../../shared/api';
-import type { Dir } from '../../shared/puzzle';
+import {
+  COMPASS_TEXT,
+  THIEVES_PAY,
+  THIEVES_STEAL,
+  TEA_GAIN,
+  STORM_PUSH,
+} from '../../shared/puzzle';
+import type { Choice, ChoiceEvent, Dir, MoveEvent } from '../../shared/puzzle';
 
-type Note = { text: string; id: number };
+/** A short message over the board. `icon` picks the little picture next to the text. */
+export type NoteIcon = 'water' | 'thieves' | 'storm' | 'mirage' | 'tea';
+export type Note = { text: string; id: number; icon: NoteIcon };
 
-const NOTES: Record<MoveResponse['event'], string | null> = {
+type Say = { text: string; icon: NoteIcon } | null;
+
+const MOVE_NOTES: Record<MoveEvent, Say> = {
   step: null,
-  'well-water': '+4 water!',
-  'well-dry': 'Dry well...',
-  'well-empty': 'You drank here before',
+  'well-water': { text: '+4 water!', icon: 'water' },
+  'well-dry': { text: 'Dry well...', icon: 'water' },
+  'well-empty': { text: 'You drank here before', icon: 'water' },
+  encounter: null,
+  storm: {
+    text: `Sandstorm! Blown ${STORM_PUSH} tiles. Your footprints are gone`,
+    icon: 'storm',
+  },
+  mirage: { text: 'A mirage! It was not the oasis', icon: 'mirage' },
   won: null,
   died: null,
+};
+
+const choiceNote = (event: ChoiceEvent, game: GameResponse): Say => {
+  switch (event) {
+    case 'paid':
+      return { text: `Paid ${THIEVES_PAY} water`, icon: 'thieves' };
+    case 'escaped':
+      return { text: 'You escaped!', icon: 'thieves' };
+    case 'robbed':
+      return { text: `They took ${THIEVES_STEAL} water!`, icon: 'thieves' };
+    case 'tea': {
+      const dir = game.run.nomad;
+      return {
+        text: dir
+          ? `+${TEA_GAIN} water. The oasis lies ${COMPASS_TEXT[dir]}`
+          : `+${TEA_GAIN} water`,
+        icon: 'tea',
+      };
+    }
+    default:
+      return null;
+  }
 };
 
 const errorText = async (res: Response): Promise<string> => {
@@ -57,7 +97,7 @@ export const useGame = () => {
   // Fade the note after a moment.
   useEffect(() => {
     if (!note) return;
-    const t = setTimeout(() => setNote(null), 1800);
+    const t = setTimeout(() => setNote(null), 2600);
     return () => clearTimeout(t);
   }, [note]);
 
@@ -74,13 +114,43 @@ export const useGame = () => {
       if (!res.ok) throw new Error(await errorText(res));
       const data: MoveResponse = await res.json();
       setGame(data.game);
-      const text = NOTES[data.event];
-      if (text) setNote({ text, id: ++noteId.current });
+      const say = MOVE_NOTES[data.event];
+      if (say) setNote({ ...say, id: ++noteId.current });
     } catch (err) {
       console.error('Move failed', err);
       setNote({
         text: err instanceof Error ? err.message : 'Move failed',
         id: ++noteId.current,
+        icon: 'water',
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
+
+  /** Settle the encounter we stand on: pay or run, drink tea or keep walking. */
+  const choose = useCallback(async (choice: Choice) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/choose', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ choice }),
+      });
+      if (!res.ok) throw new Error(await errorText(res));
+      const data: ChooseResponse = await res.json();
+      setGame(data.game);
+      const say = choiceNote(data.event, data.game);
+      if (say) setNote({ ...say, id: ++noteId.current });
+    } catch (err) {
+      console.error('Choice failed', err);
+      setNote({
+        text: err instanceof Error ? err.message : 'Choice failed',
+        id: ++noteId.current,
+        icon: 'water',
       });
     } finally {
       busyRef.current = false;
@@ -102,6 +172,7 @@ export const useGame = () => {
       setNote({
         text: err instanceof Error ? err.message : 'Reset failed',
         id: ++noteId.current,
+        icon: 'water',
       });
     } finally {
       busyRef.current = false;
@@ -145,5 +216,15 @@ export const useGame = () => {
     }
   }, []);
 
-  return { game, error, busy, note, move, reset, post, join } as const;
+  return {
+    game,
+    error,
+    busy,
+    note,
+    move,
+    choose,
+    reset,
+    post,
+    join,
+  } as const;
 };

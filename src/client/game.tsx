@@ -8,6 +8,9 @@ import type { GameResponse } from '../shared/api';
 import {
   GRID,
   HINT_TEXT,
+  TEA_GAIN,
+  THIEVES_PAY,
+  THIEVES_STEAL,
   colOf,
   dirBetween,
   formatDay,
@@ -15,18 +18,22 @@ import {
   rowOf,
   stepCost,
 } from '../shared/puzzle';
-import type { Dir, StepKind } from '../shared/puzzle';
+import type { Choice, Dir, Pending, StepKind } from '../shared/puzzle';
+import type { Note } from './hooks/useGame';
 import {
   BoneIcon,
   CheckIcon,
   ChevronIcon,
+  CompassIcon,
   DropIcon,
+  EncounterIcon,
   DuneArt,
   HandIcon,
   HoofprintsIcon,
   OasisIcon,
   SandArt,
   SkullIcon,
+  TeaIcon,
   WaterSkinIcon,
   WellArt,
 } from './art';
@@ -69,12 +76,13 @@ const writeSeen = () => {
 
 // ---------- chunky buttons ----------
 
-type Tone = 'green' | 'blue' | 'orange';
+type Tone = 'green' | 'blue' | 'orange' | 'red';
 
 const TONES: Record<Tone, string> = {
   green: 'bg-[#3fc15f] border-[#23893c]',
   blue: 'bg-[#3e92e6] border-[#2563ab]',
   orange: 'bg-[#f39a2e] border-[#b8610f]',
+  red: 'bg-[#e0503a] border-[#a02a1a]',
 };
 
 type ChunkyProps = {
@@ -120,7 +128,16 @@ const TopBar = ({ game }: { game: GameResponse }) => {
             </span>
           </span>
         </div>
-        <div className="flex items-center gap-1 text-[#f2c36b]">
+        <div className="flex items-center gap-3 text-[#f2c36b]">
+          {run.nomad && (
+            <span
+              className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-0.5 pr-2 text-sm font-extrabold text-[#fff1cf]"
+              title="The nomad's hint"
+            >
+              <CompassIcon dir={run.nomad} size={30} />
+              {run.nomad}
+            </span>
+          )}
           <HoofprintsIcon size={28} />
           <span className="min-w-7 text-2xl font-extrabold text-[#fff1cf]">
             {run.steps}
@@ -493,10 +510,94 @@ const IntroCard = () => (
   </div>
 );
 
+// ---------- encounters ----------
+
+/** The small picture next to a message over the board. */
+const NoteGlyph = ({ icon }: { icon: Note['icon'] }) => {
+  if (icon === 'water') return <DropIcon size={24} />;
+  if (icon === 'tea') return <TeaIcon size={28} />;
+  return <EncounterIcon kind={icon} size={30} />;
+};
+
+type EncounterCardProps = {
+  pending: Pending;
+  water: number;
+  busy: boolean;
+  onChoose: (choice: Choice) => void;
+};
+
+/** The choice card: the caravan stands still until the player decides. */
+const EncounterCard = ({
+  pending,
+  water,
+  busy,
+  onChoose,
+}: EncounterCardProps) => {
+  const thieves = pending.kind === 'thieves';
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center rounded-[22px] bg-[#0b1230]/60 p-3">
+      <div
+        className="flex w-full max-w-sm flex-col gap-3 rounded-3xl border-4 border-[#f2c36b] p-4 text-center shadow-2xl"
+        style={{
+          background: 'linear-gradient(180deg, #2a2260 0%, #0b1230 100%)',
+        }}
+      >
+        <EncounterIcon kind={pending.kind} size={84} className="mx-auto" />
+        <p className="text-2xl font-extrabold leading-tight text-[#fff1cf]">
+          {thieves ? 'Desert thieves!' : 'Nomad tent'}
+        </p>
+        <p className="text-base font-semibold text-[#f2c36b]">
+          {thieves
+            ? 'They block your way.'
+            : 'A nomad invites you to share atay (tea).'}
+        </p>
+        {thieves ? (
+          <>
+            <Chunky
+              tone="orange"
+              disabled={busy || water <= THIEVES_PAY}
+              onClick={() => onChoose('pay')}
+            >
+              Pay {THIEVES_PAY} water
+            </Chunky>
+            <Chunky tone="red" disabled={busy} onClick={() => onChoose('run')}>
+              Run!
+            </Chunky>
+            <p className="text-sm font-bold text-[#fff1cf]/80">
+              Run: 50% you escape, 50% they take {THIEVES_STEAL} water
+            </p>
+          </>
+        ) : (
+          <>
+            <Chunky
+              tone="green"
+              disabled={busy}
+              onClick={() => onChoose('tea')}
+            >
+              <TeaIcon size={30} /> Drink atay (tea)
+            </Chunky>
+            <p className="text-sm font-bold text-[#fff1cf]/80">
+              +{TEA_GAIN} water and a hint where the oasis lies
+            </p>
+            <Chunky
+              tone="blue"
+              disabled={busy}
+              onClick={() => onChoose('skip')}
+            >
+              Keep walking
+            </Chunky>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
 // ---------- app ----------
 
 export const App = () => {
-  const { game, error, busy, note, move, reset, post, join } = useGame();
+  const { game, error, busy, note, move, choose, reset, post, join } =
+    useGame();
   const { ref: mainRef, view } = useBoardView();
   const swiped = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -504,6 +605,7 @@ export const App = () => {
   const [sheetOpen, setSheetOpen] = useState(true);
   const [joined, setJoined] = useState(false);
   const steps = game?.run.steps ?? 0;
+  const blocked = Boolean(game?.run.pending);
 
   useEffect(() => {
     if (steps > 0) writeSeen();
@@ -514,12 +616,12 @@ export const App = () => {
       const dir = KEY_DIRS[e.key];
       if (dir) {
         e.preventDefault();
-        void move(dir);
+        if (!blocked) void move(dir);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [move]);
+  }, [move, blocked]);
 
   if (error) {
     return (
@@ -550,7 +652,7 @@ export const App = () => {
       swiped.current = false;
       return;
     }
-    if (!walking) return;
+    if (!walking || game.run.pending) return;
     const dir = dirBetween(game.run.pos, index);
     if (dir) void move(dir);
   };
@@ -567,6 +669,7 @@ export const App = () => {
     const dy = e.clientY - s.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_PX) return;
     swiped.current = true;
+    if (game.run.pending) return;
     const dir: Dir =
       Math.abs(dx) > Math.abs(dy)
         ? dx > 0
@@ -620,15 +723,29 @@ export const App = () => {
             </div>
             {hint !== null && <Hint tile={hint} cam={cam} view={view} />}
             {showIntro && <IntroCard />}
-            {walking && !atStart && (
+            {walking && !atStart && !game.run.pending && (
               <GuideBubble game={game} cam={cam} view={view} />
+            )}
+            {note?.icon === 'storm' && (
+              <div
+                key={`storm${note.id}`}
+                className="storm-flash pointer-events-none absolute inset-0 z-30 rounded-[22px]"
+              />
+            )}
+            {game.run.pending && (
+              <EncounterCard
+                pending={game.run.pending}
+                water={game.run.water}
+                busy={busy}
+                onChoose={(c) => void choose(c)}
+              />
             )}
             {note && (
               <div
                 key={note.id}
                 className="note-pop pointer-events-none absolute left-1/2 top-[22%] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#fff1cf] px-4 py-2 text-lg font-extrabold text-[#5a2d12] shadow-xl"
               >
-                <DropIcon size={24} />
+                <NoteGlyph icon={note.icon} />
                 {note.text}
               </div>
             )}

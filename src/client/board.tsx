@@ -17,9 +17,14 @@ import {
   DuneArt,
   GuideTop,
   HoofMarks,
+  MirageBeacon,
+  MirageDoneArt,
   NightFog,
   OasisArt,
   SandArt,
+  StormMark,
+  TentArt,
+  ThiefMark,
   WellArt,
   WellBeacon,
 } from './art';
@@ -134,6 +139,7 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
   const near = walking ? neighbours(run.pos) : [];
   const spots = caravanSpots(run.path);
   const visited = new Set(run.path);
+  const erased = new Set(run.erased);
   const wellTiles = new Set(wells.map((w) => w.tile));
   const cam = cameraFor(run.pos, view);
 
@@ -186,7 +192,7 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
                 terrain={terrain}
                 seed={i + 11}
                 dry={run.dryWells.includes(i)}
-                visited={visited.has(i)}
+                visited={visited.has(i) && !erased.has(i)}
                 crowd={crowdLevel(footprints[i] ?? 0, community.finished)}
                 bones={deaths[i] ?? 0}
               />
@@ -195,6 +201,34 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
                   <OasisArt shine />
                 </g>
               )}
+            </g>
+          );
+        })}
+
+        {/* tents, mirages (they glow from afar) and encounters already met */}
+        {game.encounters.map((e) => {
+          if (!inView.includes(e.tile)) return null;
+          const seen = Boolean(tiles[e.tile]);
+          return (
+            <g
+              key={`e${e.tile}`}
+              transform={at(e.tile)}
+              pointerEvents="none"
+              opacity={e.done && e.kind !== 'mirage' ? 0.65 : 1}
+            >
+              {e.kind === 'mirage' &&
+                !e.done &&
+                (seen ? (
+                  <g transform="translate(-15,-15) scale(1.3)">
+                    <OasisArt shine />
+                  </g>
+                ) : (
+                  <MirageBeacon />
+                ))}
+              {e.kind === 'mirage' && e.done && <MirageDoneArt />}
+              {e.kind === 'tent' && <TentArt />}
+              {e.kind === 'thieves' && <ThiefMark />}
+              {e.kind === 'storm' && <StormMark />}
             </g>
           );
         })}

@@ -929,3 +929,267 @@ export const CheckIcon = ({ size, className }: IconProps) => (
     />
   </svg>
 );
+
+// ---------- encounters (100×100 box) ----------
+
+/** A nomad's tent: dark wool with a pale stripe and a dark doorway. */
+export const TentArt = () => (
+  <g>
+    <ellipse cx="50" cy="80" rx="40" ry="8" fill="#5a2d12" opacity="0.28" />
+    <path
+      d="M10,78 L30,36 Q50,22 70,36 L90,78 Z"
+      fill="#6b4a32"
+      stroke="#3b2418"
+      strokeWidth="2.5"
+      strokeLinejoin="round"
+    />
+    <path d="M10,78 L30,36 Q40,30 50,29 L50,78 Z" fill="#7d5a40" />
+    <path
+      d="M24,52 L76,52 M18,64 L82,64"
+      stroke="#e9c48a"
+      strokeWidth="4"
+      strokeLinecap="round"
+      opacity="0.9"
+    />
+    <path d="M42,78 L45,54 Q50,48 55,54 L58,78 Z" fill="#241309" />
+    <path
+      d="M50,29 L50,16"
+      stroke="#3b2418"
+      strokeWidth="3"
+      strokeLinecap="round"
+    />
+    <path d="M50,16 L64,20 L50,25 Z" fill="#e0662b" />
+  </g>
+);
+
+/** Left behind where thieves were met: a masked, turbaned face. */
+export const ThiefMark = () => (
+  <g>
+    <circle cx="50" cy="54" r="24" fill="#0f1a3a" opacity="0.45" />
+    <circle
+      cx="50"
+      cy="54"
+      r="18"
+      fill="#3b2a3e"
+      stroke="#1a0f1c"
+      strokeWidth="2"
+    />
+    <path d="M33,48 C40,36 60,36 67,48 C60,44 40,44 33,48 Z" fill="#7a2f3a" />
+    <path d="M32,52 L68,52 L66,60 L34,60 Z" fill="#7a2f3a" />
+    <rect x="38" y="53" width="24" height="5" rx="2.5" fill="#f4d9a0" />
+    <circle cx="44" cy="55.5" r="1.6" fill="#1a0f1c" />
+    <circle cx="56" cy="55.5" r="1.6" fill="#1a0f1c" />
+    <path
+      d="M26,30 L40,44 M74,30 L60,44"
+      stroke="#c8c8d0"
+      strokeWidth="3.4"
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+/** Left behind where a sandstorm struck: a swirl of wind. */
+export const StormMark = () => (
+  <g fill="none" strokeLinecap="round">
+    <circle
+      cx="50"
+      cy="50"
+      r="30"
+      fill="#c9a76a"
+      opacity="0.35"
+      stroke="none"
+    />
+    <path
+      d="M50,50 C58,50 62,40 54,34 C42,28 30,40 34,54 C38,70 62,72 72,56"
+      stroke="#7a4a2a"
+      strokeWidth="4.5"
+    />
+    <path
+      d="M22,36 C30,32 38,32 44,34 M60,72 C68,74 76,72 82,68"
+      stroke="#a8702f"
+      strokeWidth="3.5"
+    />
+  </g>
+);
+
+/** What a mirage looks like once you reach it: dry, cracked ground. */
+export const MirageDoneArt = () => (
+  <g>
+    <ellipse
+      cx="50"
+      cy="56"
+      rx="34"
+      ry="22"
+      fill="#e6d3a2"
+      stroke="#b98650"
+      strokeWidth="2.5"
+      strokeDasharray="6 5"
+    />
+    <path
+      d="M30,52 L42,58 L36,66 M52,44 L56,58 L68,62 M64,48 L72,54"
+      stroke="#9c7440"
+      strokeWidth="2.4"
+      fill="none"
+      strokeLinecap="round"
+    />
+    <path
+      d="M48,52 C48,44 46,40 44,36"
+      stroke="#8a6a44"
+      strokeWidth="3"
+      fill="none"
+      strokeLinecap="round"
+    />
+    <path
+      d="M44,36 C40,36 36,40 36,44 M44,36 C48,34 52,36 54,40"
+      stroke="#8a6a44"
+      strokeWidth="2.2"
+      fill="none"
+      strokeLinecap="round"
+    />
+  </g>
+);
+
+/** A mirage seen from afar: a shimmering lake that looks too good to be true. */
+export const MirageBeacon = () => (
+  <g>
+    <circle className="twinkle" cx="50" cy="54" r="46" fill="url(#starGlow)" />
+    <ellipse
+      cx="50"
+      cy="60"
+      rx="28"
+      ry="14"
+      fill="url(#pondGrad)"
+      opacity="0.92"
+      stroke="#bfeee9"
+      strokeWidth="2"
+    />
+    <g
+      className="twinkle"
+      stroke="#e9fffb"
+      strokeWidth="2.4"
+      fill="none"
+      strokeLinecap="round"
+    >
+      <path d="M32,56 q8,-5 16,0 t16,0" />
+      <path d="M38,64 q6,-4 12,0 t12,0" />
+    </g>
+    {[
+      [34, 42],
+      [66, 40],
+    ].map(([x, y]) => (
+      <g key={`${x}`}>
+        <path
+          d={`M${x},${(y ?? 0) + 14} L${x},${y}`}
+          stroke="#6a3b22"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        {[-70, -25, 25, 70, 115, -115].map((r) => (
+          <path
+            key={r}
+            transform={`translate(${x},${y}) rotate(${r})`}
+            d="M0,0 C4,-2 8,-1 11,3 C7,1 3,1 0,0 Z"
+            fill="#5fb25a"
+            stroke="#2f6b3a"
+            strokeWidth="0.8"
+          />
+        ))}
+      </g>
+    ))}
+  </g>
+);
+
+/** One encounter as a round icon, for the choice cards. */
+export const EncounterIcon = ({
+  kind,
+  size,
+  className,
+}: {
+  kind: 'thieves' | 'storm' | 'tent' | 'mirage';
+  size?: number;
+  className?: string;
+}) => (
+  <svg viewBox="0 0 100 100" {...svgProps(size ?? 64, className)}>
+    {kind === 'thieves' && <ThiefMark />}
+    {kind === 'storm' && <StormMark />}
+    {kind === 'tent' && <TentArt />}
+    {kind === 'mirage' && <MirageDoneArt />}
+  </svg>
+);
+
+/** A glass of Mauritanian atay (tea) with a crown of foam. */
+export const TeaIcon = ({ size, className }: IconProps) => (
+  <svg viewBox="0 0 48 48" {...svgProps(size, className)}>
+    <path
+      d="M14,24 C14,16 20,14 20,10 M24,24 C24,17 30,14 28,8 M32,24 C32,18 36,16 35,12"
+      fill="none"
+      stroke="#fff"
+      strokeOpacity="0.7"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
+    <path
+      d="M10,27 L38,27 L34,43 Q24,47 14,43 Z"
+      fill="#d98b2e"
+      stroke="#f4ead2"
+      strokeWidth="2.4"
+      strokeLinejoin="round"
+    />
+    <ellipse
+      cx="24"
+      cy="27"
+      rx="14"
+      ry="4"
+      fill="#f6e3b0"
+      stroke="#f4ead2"
+      strokeWidth="2"
+    />
+    <path
+      d="M16,33 C20,36 28,36 32,33"
+      stroke="#8a4f12"
+      strokeWidth="2"
+      fill="none"
+      strokeLinecap="round"
+      opacity="0.6"
+    />
+  </svg>
+);
+
+const COMPASS_ANGLE = {
+  N: 0,
+  NE: 45,
+  E: 90,
+  SE: 135,
+  S: 180,
+  SW: 225,
+  W: 270,
+  NW: 315,
+};
+
+/** A small compass whose arrow points where the nomad said the oasis lies. */
+export const CompassIcon = ({
+  dir,
+  size,
+  className,
+}: IconProps & { dir: keyof typeof COMPASS_ANGLE }) => (
+  <svg viewBox="0 0 48 48" {...svgProps(size, className)}>
+    <circle
+      cx="24"
+      cy="24"
+      r="20"
+      fill="#0f1a3a"
+      stroke="#f2c36b"
+      strokeWidth="3"
+    />
+    <g transform={`rotate(${COMPASS_ANGLE[dir]} 24 24)`}>
+      <path
+        d="M24,7 L31,25 L24,21 L17,25 Z"
+        fill="#ff8a00"
+        stroke="#7a3a00"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      <path d="M24,41 L28,27 L24,30 L20,27 Z" fill="#f4ead2" opacity="0.8" />
+    </g>
+  </svg>
+);
