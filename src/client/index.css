@@ -345,3 +345,13 @@
     opacity: 0;
   }
 }
+
+/* The compass needle turns smoothly as you walk. */
+.compass-needle {
+  transition: transform 380ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .compass-needle {
+    transition: none;
+  }
+}

@@ -6,8 +6,10 @@ import type { PointerEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GameResponse } from '../shared/api';
 import {
+  CAMEL_COUNT,
   GRID,
   HINT_TEXT,
+  START_WATER,
   TEA_GAIN,
   THIEVES_PAY,
   THIEVES_STEAL,
@@ -24,12 +26,14 @@ import {
   BoneIcon,
   CheckIcon,
   ChevronIcon,
+  CamelPip,
   CompassIcon,
   DropIcon,
   EncounterIcon,
   DuneArt,
   HandIcon,
   HoofprintsIcon,
+  ManuscriptIcon,
   OasisIcon,
   SandArt,
   SkullIcon,
@@ -109,7 +113,9 @@ const Chunky = ({ tone, big, disabled, onClick, children }: ChunkyProps) => (
 
 const TopBar = ({ game }: { game: GameResponse }) => {
   const { run } = game;
-  const pct = Math.max(4, Math.min(100, (run.water / run.maxWater) * 100));
+  // The bar is scaled to the full caravan, so a lost camel shows as lost capacity.
+  const pct = Math.max(3, Math.min(100, (run.water / START_WATER) * 100));
+  const lostPct = Math.max(0, (1 - run.maxWater / START_WATER) * 100);
   const low = run.water <= 5;
   return (
     <header
@@ -129,14 +135,24 @@ const TopBar = ({ game }: { game: GameResponse }) => {
           </span>
         </div>
         <div className="flex items-center gap-3 text-[#f2c36b]">
-          {run.nomad && (
+          {game.manuscript ? (
             <span
-              className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-0.5 pr-2 text-sm font-extrabold text-[#fff1cf]"
-              title="The nomad's hint"
+              className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-1.5 pr-0.5"
+              title="The Chinguetti manuscript points to the oasis"
             >
-              <CompassIcon dir={run.nomad} size={30} />
-              {run.nomad}
+              <ManuscriptIcon size={24} />
+              <CompassIcon degrees={game.manuscript.bearing} size={34} />
             </span>
+          ) : (
+            run.nomad && (
+              <span
+                className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-0.5 pr-2 text-sm font-extrabold text-[#fff1cf]"
+                title="The nomad's hint"
+              >
+                <CompassIcon dir={run.nomad} size={30} />
+                {run.nomad}
+              </span>
+            )
           )}
           <HoofprintsIcon size={28} />
           <span className="min-w-7 text-2xl font-extrabold text-[#fff1cf]">
@@ -154,9 +170,28 @@ const TopBar = ({ game }: { game: GameResponse }) => {
             className={`water-fill h-full rounded-full transition-all duration-500 ${low ? 'water-low' : ''}`}
             style={{ width: `${pct}%` }}
           />
+          {lostPct > 0 && (
+            <div
+              className="absolute inset-y-0 right-0 border-l-2 border-[#f2c36b]/70"
+              style={{
+                width: `${lostPct}%`,
+                background:
+                  'repeating-linear-gradient(45deg, #1a1030 0 6px, #34285e 6px 12px)',
+              }}
+            />
+          )}
           <span className="absolute inset-0 flex items-center justify-center text-lg font-extrabold text-white drop-shadow">
             {run.water}
           </span>
+        </div>
+        <div
+          className="flex shrink-0 items-center"
+          role="img"
+          aria-label={`${run.camels} camels left`}
+        >
+          {Array.from({ length: CAMEL_COUNT }, (_, i) => (
+            <CamelPip key={i} alive={i < run.camels} size={30} />
+          ))}
         </div>
       </div>
     </header>
@@ -316,6 +351,11 @@ const EndSheet = ({
             <span className="flex items-center gap-1">
               <HoofprintsIcon size={22} /> {run.steps} steps
             </span>
+            {run.camels < CAMEL_COUNT && (
+              <span className="flex items-center gap-1">
+                <CamelPip alive size={26} /> {run.camels}
+              </span>
+            )}
           </p>
         </div>
         <button
@@ -491,7 +531,7 @@ const GuideBubble = ({
       className="guide-bubble pointer-events-none absolute z-30 w-max max-w-[80%] rounded-2xl bg-[#fff1cf] px-3 py-1.5 text-center text-[15px] font-extrabold leading-tight text-[#5a2d12] shadow-xl"
       style={{
         left: `${Math.min(78, Math.max(22, x))}%`,
-        top: `${y - (100 / view.rows) * 0.6}%`,
+        top: `${y - (100 / view.rows) * 1.55}%`,
       }}
     >
       {HINT_TEXT[game.hint]}

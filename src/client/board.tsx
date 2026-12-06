@@ -21,7 +21,9 @@ import {
   MirageDoneArt,
   NightFog,
   OasisArt,
+  RuinsArt,
   SandArt,
+  ScorpionMark,
   StormMark,
   TentArt,
   ThiefMark,
@@ -33,7 +35,6 @@ import type { BoardView } from './camera';
 
 const S = 100; // tiles are always square
 const WORLD = GRID * S;
-const CARAVAN = 4; // guide + 3 camels
 const CAMEL_SCALE = 1.25;
 const GUIDE_SCALE = 1.6;
 
@@ -63,11 +64,11 @@ const headings = (path: number[]): number[] => {
 type Spot = { x: number; y: number; angle: number };
 
 /** Where the guide (0) and each camel (1..3) stand: the leader, then the tiles behind it. */
-const caravanSpots = (path: number[]): Spot[] => {
+const caravanSpots = (path: number[], size: number): Spot[] => {
   const angles = headings(path);
   const start = path[0] ?? 0;
   const side = colOf(start) <= Math.floor(GRID / 2) ? 1 : -1;
-  return Array.from({ length: CARAVAN }, (_, k) => {
+  return Array.from({ length: size }, (_, k) => {
     const j = path.length - 1 - k;
     if (j >= 0) {
       const tile = path[j] ?? start;
@@ -137,7 +138,7 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
   const { run, tiles, footprints, deaths, wells, community } = game;
   const walking = run.status === 'walking';
   const near = walking ? neighbours(run.pos) : [];
-  const spots = caravanSpots(run.path);
+  const spots = caravanSpots(run.path, 1 + run.camels); // the guide and each living camel
   const visited = new Set(run.path);
   const erased = new Set(run.erased);
   const wellTiles = new Set(wells.map((w) => w.tile));
@@ -227,6 +228,8 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
                 ))}
               {e.kind === 'mirage' && e.done && <MirageDoneArt />}
               {e.kind === 'tent' && <TentArt />}
+              {e.kind === 'ruins' && <RuinsArt />}
+              {e.kind === 'scorpion' && <ScorpionMark />}
               {e.kind === 'thieves' && <ThiefMark />}
               {e.kind === 'storm' && <StormMark />}
             </g>

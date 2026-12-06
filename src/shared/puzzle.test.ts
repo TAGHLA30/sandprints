@@ -12,7 +12,10 @@ import {
   THIEVES_STEAL,
   TEA_GAIN,
   STORM_PUSH,
+  CAMEL_COUNT,
+  CAMEL_WATER,
   applyChoice,
+  bearingDegrees,
   applyMove,
   avoidCostLimit,
   compass8,
@@ -368,7 +371,7 @@ const stood = (map: DayMap, dirs: Dir[], isDry = never): Run =>
 
 describe('encounters on the map', () => {
   it('are placed fairly and every map stays solvable around them', () => {
-    const counts = { easy: 6, normal: 8, hard: 9 };
+    const counts = { easy: 8, normal: 11, hard: 12 };
     for (let day = 1; day <= 730; day++) {
       const m = generateMap(day);
       const tier = tierForDay(day);
@@ -402,7 +405,14 @@ describe('encounters on the map', () => {
 
   it('every kind shows up on a normal day', () => {
     const kinds = new Set(generateMap(3).encounters.map((e) => e.kind));
-    assert.deepEqual([...kinds].sort(), ['mirage', 'storm', 'tent', 'thieves']);
+    assert.deepEqual([...kinds].sort(), [
+      'mirage',
+      'ruins',
+      'scorpion',
+      'storm',
+      'tent',
+      'thieves',
+    ]);
   });
 });
 
@@ -569,5 +579,85 @@ describe('compass', () => {
     assert.equal(compass8(at(7, 7), at(14, 0)), 'SW');
     assert.equal(compass8(at(7, 7), at(7, 0)), 'W');
     assert.equal(compass8(at(7, 7), at(0, 0)), 'NW');
+  });
+});
+
+describe('scorpion: camels are lives', () => {
+  const tile = toIndex(BOTTOM - 4, MID);
+  const map = () => testMap({}, [{ tile, kind: 'scorpion' }]);
+
+  it('costs a camel and lowers the max water, no choice, no water cost', () => {
+    const run = stood(map(), repeat('up', 4));
+    assert.equal(run.camels, CAMEL_COUNT - 1);
+    assert.equal(maxWater(run.camels), (CAMEL_COUNT - 1) * CAMEL_WATER);
+    assert.equal(run.pending, null);
+    assert.equal(run.status, 'walking');
+    assert.ok(run.done.includes(tile));
+  });
+
+  it('water above the new max is lost with the camel', () => {
+    const before = stood(testMap(), repeat('up', 3));
+    assert.equal(before.water, START_WATER - 3);
+    const after = stood(map(), repeat('up', 4));
+    assert.equal(after.water, Math.min(START_WATER - 4, maxWater(2)));
+    assert.ok(after.water <= maxWater(2));
+  });
+
+  it('wells now fill only up to the smaller max', () => {
+    const well = toIndex(BOTTOM - 5, MID);
+    const m = testMap({ [well]: 'well' }, [{ tile, kind: 'scorpion' }]);
+    const run = stood(m, repeat('up', 5));
+    assert.equal(run.water, maxWater(2));
+    assert.ok(run.water < START_WATER);
+  });
+
+  it('losing the last camel ends the journey', () => {
+    const m = map();
+    const start = { ...newRun(m), camels: 1 };
+    let run = start;
+    for (let i = 0; i < 4; i++) {
+      const r = applyMove(m, run, 'up', never);
+      assert.ok(r.ok);
+      if (r.ok) run = r.run;
+    }
+    assert.equal(run.status, 'dead');
+    assert.equal(run.camels, 0);
+  });
+
+  it('only triggers once', () => {
+    const run = walk2(map(), stood(map(), repeat('up', 4)), ['down', 'up']);
+    assert.equal(run.camels, CAMEL_COUNT - 1);
+  });
+});
+
+describe('ancient ruins', () => {
+  const tile = toIndex(BOTTOM - 3, MID);
+  const map = () => testMap({}, [{ tile, kind: 'ruins' }]);
+
+  it('give the Chinguetti manuscript, no choice and no cost', () => {
+    const run = stood(map(), repeat('up', 3));
+    assert.equal(run.manuscript, true);
+    assert.equal(run.pending, null);
+    assert.equal(run.water, START_WATER - 3);
+    assert.equal(stood(testMap(), repeat('up', 3)).manuscript, false);
+  });
+
+  it('the manuscript direction is exact degrees (0 = north, clockwise)', () => {
+    const at = (r: number, c: number) => toIndex(r, c);
+    assert.equal(bearingDegrees(at(7, 7), at(0, 7)), 0);
+    assert.equal(bearingDegrees(at(7, 7), at(7, 14)), 90);
+    assert.equal(bearingDegrees(at(7, 7), at(14, 7)), 180);
+    assert.equal(bearingDegrees(at(7, 7), at(7, 0)), 270);
+    assert.equal(bearingDegrees(at(7, 7), at(0, 14)), 45);
+    assert.equal(bearingDegrees(at(10, 7), at(0, 8)), 6);
+  });
+});
+
+describe('share text with lost camels', () => {
+  it('mentions the camels left only when some were lost', () => {
+    const m = testMap();
+    const won = walk(m, repeat('up', 14));
+    assert.ok(!shareText(m, won, 50).includes('🐪2'));
+    assert.ok(shareText(m, { ...won, camels: 2 }, 50).includes('🐪2 left'));
   });
 });

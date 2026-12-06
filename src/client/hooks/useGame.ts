@@ -9,6 +9,7 @@ import type {
   ResetResponse,
 } from '../../shared/api';
 import {
+  CAMEL_WATER,
   COMPASS_TEXT,
   THIEVES_PAY,
   THIEVES_STEAL,
@@ -18,7 +19,8 @@ import {
 import type { Choice, ChoiceEvent, Dir, MoveEvent } from '../../shared/puzzle';
 
 /** A short message over the board. `icon` picks the little picture next to the text. */
-export type NoteIcon = 'water' | 'thieves' | 'storm' | 'mirage' | 'tea';
+export type NoteIcon =
+  'water' | 'thieves' | 'storm' | 'mirage' | 'tea' | 'scorpion' | 'ruins';
 export type Note = { text: string; id: number; icon: NoteIcon };
 
 type Say = { text: string; icon: NoteIcon } | null;
@@ -34,6 +36,14 @@ const MOVE_NOTES: Record<MoveEvent, Say> = {
     icon: 'storm',
   },
   mirage: { text: 'A mirage! It was not the oasis', icon: 'mirage' },
+  scorpion: {
+    text: `A scorpion! A camel is lost. Max water −${CAMEL_WATER}`,
+    icon: 'scorpion',
+  },
+  ruins: {
+    text: 'Ancient ruins! A manuscript shows the way',
+    icon: 'ruins',
+  },
   won: null,
   died: null,
 };

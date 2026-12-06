@@ -11,6 +11,7 @@ import type {
 import {
   TILE_COUNT,
   finishOps,
+  bearingDegrees,
   generateMap,
   hintFor,
   maxWater,
@@ -31,7 +32,7 @@ import type {
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** Bump the prefix when the rules change so old data cannot mix with new runs. */
-const V = 's3';
+const V = 's4';
 
 const key = {
   run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
@@ -111,6 +112,7 @@ const parseRun = (raw: string | undefined): Run | null => {
       done,
       erased,
       nomad,
+      manuscript,
       status,
     } = {
       day: Reflect.get(v, 'day'),
@@ -125,6 +127,7 @@ const parseRun = (raw: string | undefined): Run | null => {
       done: Reflect.get(v, 'done'),
       erased: Reflect.get(v, 'erased'),
       nomad: Reflect.get(v, 'nomad'),
+      manuscript: Reflect.get(v, 'manuscript'),
       status: Reflect.get(v, 'status'),
     };
     if (
@@ -140,6 +143,7 @@ const parseRun = (raw: string | undefined): Run | null => {
       isNumberArray(erased) &&
       isPending(pending) &&
       isNomad(nomad) &&
+      typeof manuscript === 'boolean' &&
       isStatus(status)
     ) {
       return {
@@ -155,6 +159,7 @@ const parseRun = (raw: string | undefined): Run | null => {
         done,
         erased,
         nomad,
+        manuscript,
         status,
       };
     }
@@ -318,13 +323,14 @@ export const buildGame = async (
     };
   });
 
-  // Thieves and storms stay hidden until met. Tents show when seen, mirages glow from afar.
+  // Thieves, storms and scorpions stay hidden until met. Tents and ruins show when seen,
+  // mirages glow from afar.
   const encounters: EncounterView[] = map.encounters
     .filter(
       (e) =>
         e.kind === 'mirage' ||
         run.done.includes(e.tile) ||
-        (e.kind === 'tent' && visible.has(e.tile))
+        ((e.kind === 'tent' || e.kind === 'ruins') && visible.has(e.tile))
     )
     .map((e) => ({
       tile: e.tile,
@@ -357,6 +363,9 @@ export const buildGame = async (
     footprints: toCounts(steps),
     deaths: toCounts(deaths),
     encounters,
+    manuscript: run.manuscript
+      ? { bearing: bearingDegrees(run.pos, map.oasis) }
+      : null,
     wells,
     subreddit: context.subredditName ?? '',
     community,

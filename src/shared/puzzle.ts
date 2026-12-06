@@ -20,7 +20,8 @@ export type Terrain = 'sand' | 'dune' | 'well' | 'oasis';
 export type Dir = 'up' | 'down' | 'left' | 'right';
 export type RunStatus = 'walking' | 'won' | 'dead';
 
-export type EncounterKind = 'thieves' | 'storm' | 'tent' | 'mirage';
+export type EncounterKind =
+  'thieves' | 'storm' | 'tent' | 'mirage' | 'scorpion' | 'ruins';
 
 /** Something hidden on a tile. Same for every player on a given day. */
 export type Encounter = { tile: number; kind: EncounterKind };
@@ -72,6 +73,8 @@ export type Run = {
   erased: number[];
   /** What the nomad's tea told you: the direction of the oasis at that moment. */
   nomad: Compass8 | null;
+  /** Found a Chinguetti manuscript: the exact direction to the oasis, for the rest of the trip. */
+  manuscript: boolean;
   status: RunStatus;
 };
 
@@ -86,6 +89,8 @@ export type MoveEvent =
   | 'encounter'
   | 'storm'
   | 'mirage'
+  | 'scorpion'
+  | 'ruins'
   | 'won'
   | 'died';
 
@@ -332,12 +337,19 @@ const buildCandidate = (
 // ---------- encounters ----------
 
 const ENCOUNTER_COUNTS: Record<Tier, Record<EncounterKind, number>> = {
-  easy: { thieves: 2, storm: 1, tent: 2, mirage: 1 },
-  normal: { thieves: 3, storm: 2, tent: 2, mirage: 1 },
-  hard: { thieves: 4, storm: 2, tent: 1, mirage: 2 },
+  easy: { thieves: 2, storm: 1, tent: 2, mirage: 1, scorpion: 1, ruins: 1 },
+  normal: { thieves: 3, storm: 2, tent: 2, mirage: 1, scorpion: 2, ruins: 1 },
+  hard: { thieves: 4, storm: 2, tent: 1, mirage: 2, scorpion: 2, ruins: 1 },
 };
 
-const KINDS: EncounterKind[] = ['thieves', 'storm', 'tent', 'mirage'];
+const KINDS: EncounterKind[] = [
+  'thieves',
+  'storm',
+  'tent',
+  'mirage',
+  'scorpion',
+  'ruins',
+];
 
 /** With the encounter tiles blocked there must still be a route no dearer than this. */
 export const avoidCostLimit = (tier: Tier): number =>
@@ -398,6 +410,13 @@ export const compass8 = (from: number, to: number): Compass8 => {
   const angle = (Math.atan2(dx, dy) * 180) / Math.PI; // 0 = north, 90 = east
   const points: Compass8[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   return points[((Math.round(angle / 45) % 8) + 8) % 8] ?? 'N';
+};
+
+/** Exact direction of one point from another, in degrees: 0 = north (up), 90 = east. */
+export const bearingDegrees = (from: number, to: number): number => {
+  const dx = colOf(to) - colOf(from);
+  const dy = rowOf(from) - rowOf(to);
+  return Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360);
 };
 
 export const COMPASS_TEXT: Record<Compass8, string> = {
@@ -503,6 +522,7 @@ export const newRun = (map: DayMap): Run => ({
   done: [],
   erased: [],
   nomad: null,
+  manuscript: false,
   status: 'walking',
 });
 
@@ -571,6 +591,20 @@ export const applyMove = (
       event = 'encounter';
     } else if (found.kind === 'mirage') {
       event = 'mirage';
+    } else if (found.kind === 'scorpion') {
+      // A scorpion sting: a camel is lost, and with it the water it carried.
+      moved.camels = Math.max(0, moved.camels - 1);
+      moved.water = Math.min(moved.water, maxWater(moved.camels));
+      event = 'scorpion';
+      if (moved.camels === 0) {
+        moved.water = 0;
+        moved.status = 'dead';
+        event = 'died';
+      }
+    } else if (found.kind === 'ruins') {
+      // An ancient Chinguetti manuscript: the exact way to the oasis.
+      moved.manuscript = true;
+      event = 'ruins';
     } else {
       // Sandstorm (irifi): erase the footprints so far and blow the caravan along.
       moved.erased = [...new Set([...run.path, next])];
@@ -721,10 +755,11 @@ const SQUARE_EMOJI: Record<StepKind, string> = {
 /** The comment text. Only the score is open; the path hides behind a spoiler. */
 export const shareText = (map: DayMap, run: Run, routePct: number): string => {
   const head = `🐪 Sandprints · Day #${run.day} (${formatDay(run.day)})`;
+  const camels = run.camels < CAMEL_COUNT ? ` · 🐪${run.camels} left` : '';
   const score =
     run.status === 'won'
-      ? `💧${run.water} left · ${run.steps} steps`
-      : `☠️ Lost in the sand · ${run.steps} steps`;
+      ? `💧${run.water} left · ${run.steps} steps${camels}`
+      : `☠️ Lost in the sand · ${run.steps} steps${camels}`;
   const squares = pathKinds(map, run)
     .map((k) => SQUARE_EMOJI[k])
     .join('');

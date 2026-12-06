@@ -9,7 +9,7 @@ browser APIs).
 ## Game design (v2: exploration adventure; v1 classic is the git tag `v1-classic`)
 
 The player feels lost in a big desert. Built in 4 parts, one commit each:
-**Part 1 exploration (done)**, **Part 2 encounters (done)**, Part 3 camels as lives, Part 4
+**Part 1 exploration (done)**, **Part 2 encounters (done)**, **Part 3 camels as lives (done)**, Part 4
 community encounter stats and travelers' signs.
 
 - One 15×15 desert per UTC day, the same for every player. Day #1 = 2026-12-06 UTC
@@ -27,10 +27,10 @@ community encounter stats and travelers' signs.
   birds!".
 - **Encounters** (Part 2): hidden on the map, the same for every player each day
   (`withEncounters` in `src/shared/puzzle.ts`). Easy day: 2 thieves, 1 storm, 2 tents, 1
-  mirage; normal 3/2/2/1; hard 4/2/1/2. They sit on sand or dunes, 4+ tiles from the start,
+  mirage, 1 scorpion, 1 ruins; normal 3/2/2/1/2/1; hard 4/2/1/2/2/1. They sit on sand or dunes, 4+ tiles from the start,
   3+ from the oasis, 3+ apart, mostly near the cheapest route. Every map keeps a route that
-  meets none of them and still costs at most `avoidCostLimit` (max cost + 1). Thieves and
-  storms look like plain sand until met; tents show when seen; **mirages glow from afar**
+  meets none of them and still costs at most `avoidCostLimit` (max cost + 1). Thieves,
+  storms and scorpions look like plain sand until met; tents and ruins show when seen; **mirages glow from afar**
   like a lake (the real oasis never glows) and look like the oasis when seen.
   - Thieves: a card with "Pay 3 water" (not allowed with 3 or less) or "Run" (50% escape,
     50% they take 5 water; the roll is stable per player, like wells). Water 0 = death.
@@ -39,6 +39,14 @@ community encounter stats and travelers' signs.
     hoof marks, and they do not count for the community.
   - Nomad tent: "Drink atay (tea)" gives +2 water and the compass direction of the oasis
     (`run.nomad`, shown as a compass chip), or "Keep walking".
+  - **Scorpion** (Part 3): no choice. You lose one camel: `run.camels` drops, max water =
+    camels * 8 drops, and any water above the new max is lost with the camel. Wells then
+    fill only up to the smaller max. No camels left = the caravan dies. The top bar shows
+    the camels as 3 icons (lost ones dim) and the water bar is scaled to the full caravan,
+    with a hatched part for lost capacity.
+  - **Ancient ruins** (Part 3): no choice. A Chinguetti manuscript (`run.manuscript`) shows
+    the exact direction to the oasis for the rest of the trip: a compass in the top bar
+    that turns as you walk (`bearingDegrees`, sent by the server as `manuscript.bearing`).
   - Mirage: arriving shows it was fake (dry cracked ground). No win, no extra cost.
   - While a choice card is open (`run.pending`) the caravan cannot move. Settle it with
     `POST /api/choose` (`applyChoice`). Met encounters are in `run.done`.
@@ -113,7 +121,7 @@ community encounter stats and travelers' signs.
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number; all keys start with `s3:`, bump it when rules change)
+## Redis keys (`d` = day number; all keys start with `s4:`, bump it when rules change)
 
 | Key                  | Type                                         | Meaning                                        |
 | -------------------- | -------------------------------------------- | ---------------------------------------------- |

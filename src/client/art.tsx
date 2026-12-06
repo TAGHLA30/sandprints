@@ -1105,7 +1105,7 @@ export const EncounterIcon = ({
   size,
   className,
 }: {
-  kind: 'thieves' | 'storm' | 'tent' | 'mirage';
+  kind: 'thieves' | 'storm' | 'tent' | 'mirage' | 'scorpion' | 'ruins';
   size?: number;
   className?: string;
 }) => (
@@ -1114,6 +1114,8 @@ export const EncounterIcon = ({
     {kind === 'storm' && <StormMark />}
     {kind === 'tent' && <TentArt />}
     {kind === 'mirage' && <MirageDoneArt />}
+    {kind === 'scorpion' && <ScorpionMark />}
+    {kind === 'ruins' && <RuinsArt />}
   </svg>
 );
 
@@ -1169,9 +1171,10 @@ const COMPASS_ANGLE = {
 /** A small compass whose arrow points where the nomad said the oasis lies. */
 export const CompassIcon = ({
   dir,
+  degrees,
   size,
   className,
-}: IconProps & { dir: keyof typeof COMPASS_ANGLE }) => (
+}: IconProps & { dir?: keyof typeof COMPASS_ANGLE; degrees?: number }) => (
   <svg viewBox="0 0 48 48" {...svgProps(size, className)}>
     <circle
       cx="24"
@@ -1181,7 +1184,13 @@ export const CompassIcon = ({
       stroke="#f2c36b"
       strokeWidth="3"
     />
-    <g transform={`rotate(${COMPASS_ANGLE[dir]} 24 24)`}>
+    <g
+      className="compass-needle"
+      style={{
+        transform: `rotate(${degrees ?? COMPASS_ANGLE[dir ?? 'N']}deg)`,
+        transformOrigin: '24px 24px',
+      }}
+    >
       <path
         d="M24,7 L31,25 L24,21 L17,25 Z"
         fill="#ff8a00"
@@ -1191,5 +1200,192 @@ export const CompassIcon = ({
       />
       <path d="M24,41 L28,27 L24,30 L20,27 Z" fill="#f4ead2" opacity="0.8" />
     </g>
+  </svg>
+);
+
+// ---------- scorpion, ruins and camel lives ----------
+
+/** A scorpion seen from above, where one stung a camel. */
+export const ScorpionMark = () => (
+  <g>
+    <ellipse cx="50" cy="60" rx="30" ry="22" fill="#000" opacity="0.16" />
+    <g stroke="#3b2a1a" strokeWidth="3" strokeLinecap="round" fill="none">
+      <path d="M42,52 L28,48 M42,58 L26,60 M42,64 L28,72 M58,52 L72,48 M58,58 L74,60 M58,64 L72,72" />
+    </g>
+    <path
+      d="M50,66 C50,82 70,78 70,60 C70,46 62,40 60,30"
+      stroke="#5a3a1a"
+      strokeWidth="6"
+      fill="none"
+      strokeLinecap="round"
+    />
+    <path
+      d="M60,30 L66,22 L56,26 Z"
+      fill="#c0392b"
+      stroke="#7a1a10"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+    <ellipse
+      cx="50"
+      cy="56"
+      rx="12"
+      ry="16"
+      fill="#6b4a22"
+      stroke="#3b2a1a"
+      strokeWidth="2"
+    />
+    <path
+      d="M40,52 L60,52 M40,58 L60,58 M42,64 L58,64"
+      stroke="#3b2a1a"
+      strokeWidth="1.6"
+      opacity="0.7"
+    />
+    <path
+      d="M42,44 C32,40 28,30 36,26 C38,32 42,36 46,38 Z M58,44 C68,40 72,30 64,26 C62,32 58,36 54,38 Z"
+      fill="#6b4a22"
+      stroke="#3b2a1a"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <circle cx="46" cy="46" r="1.6" fill="#ffd27a" />
+    <circle cx="54" cy="46" r="1.6" fill="#ffd27a" />
+  </g>
+);
+
+/** Ancient ruins in the Chinguetti stone style: a broken tower, a low arch, a glowing scroll. */
+export const RuinsArt = () => (
+  <g>
+    <ellipse cx="50" cy="84" rx="42" ry="8" fill="#5a2d12" opacity="0.28" />
+    <clipPath id="ruinsClip">
+      <path d="M58,84 L60,36 L65,30 L68,35 L74,24 L80,32 L83,30 L85,84 Z" />
+    </clipPath>
+    <path
+      d="M58,84 L60,36 L65,30 L68,35 L74,24 L80,32 L83,30 L85,84 Z"
+      fill="#c98a4f"
+    />
+    <g clipPath="url(#ruinsClip)">
+      {Array.from({ length: 12 }, (_, i) => (
+        <rect
+          key={i}
+          x="55"
+          y={22 + i * 5.4}
+          width="34"
+          height="4.6"
+          fill={i % 3 === 0 ? '#b3743f' : i % 3 === 1 ? '#d99a5c' : '#c2814a'}
+        />
+      ))}
+    </g>
+    <path
+      d="M58,84 L60,36 L65,30 L68,35 L74,24 L80,32 L83,30 L85,84 Z"
+      fill="none"
+      stroke="#7a4a2a"
+      strokeWidth="2"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M10,84 L10,52 L14,48 L20,50 L24,46 L40,46 L44,52 L48,84 Z"
+      fill="#e8b765"
+      stroke="#a8702f"
+      strokeWidth="2"
+      strokeLinejoin="round"
+    />
+    <path d="M20,84 L20,66 a8,9 0 0 1 16,0 L36,84 Z" fill="#3a2214" />
+    <rect
+      x="46"
+      y="78"
+      width="9"
+      height="6"
+      rx="1.5"
+      fill="#d99a5c"
+      stroke="#7a4a2a"
+      strokeWidth="1.4"
+    />
+    <rect
+      x="3"
+      y="80"
+      width="8"
+      height="5"
+      rx="1.5"
+      fill="#c2814a"
+      stroke="#7a4a2a"
+      strokeWidth="1.2"
+    />
+    <g className="twinkle">
+      <circle cx="44" cy="82" r="9" fill="url(#starGlow)" />
+      <rect
+        x="39"
+        y="78"
+        width="10"
+        height="6"
+        rx="3"
+        fill="#f6e3b0"
+        stroke="#a8702f"
+        strokeWidth="1.2"
+      />
+    </g>
+  </g>
+);
+
+/** A rolled manuscript, for the discovery message. */
+export const ManuscriptIcon = ({ size, className }: IconProps) => (
+  <svg viewBox="0 0 48 48" {...svgProps(size, className)}>
+    <rect
+      x="8"
+      y="12"
+      width="32"
+      height="24"
+      rx="4"
+      fill="#f6e3b0"
+      stroke="#a8702f"
+      strokeWidth="2.4"
+    />
+    <ellipse
+      cx="9"
+      cy="24"
+      rx="4"
+      ry="12"
+      fill="#e9c48a"
+      stroke="#a8702f"
+      strokeWidth="2.4"
+    />
+    <ellipse
+      cx="39"
+      cy="24"
+      rx="4"
+      ry="12"
+      fill="#e9c48a"
+      stroke="#a8702f"
+      strokeWidth="2.4"
+    />
+    <path
+      d="M17,19 L33,19 M17,25 L30,25 M17,31 L33,31"
+      stroke="#7a4a2a"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/** One camel of the caravan, as a life. Lost camels are drawn as an empty outline. */
+export const CamelPip = ({
+  alive,
+  size,
+}: {
+  alive: boolean;
+  size?: number;
+}) => (
+  <svg
+    viewBox="-46 -56 118 104"
+    {...svgProps(size ?? 28, undefined)}
+    opacity={alive ? 1 : 0.35}
+  >
+    {alive ? (
+      <CamelSide tone="#f2c36b" blanket="#e0662b" />
+    ) : (
+      <g opacity="0.8">
+        <CamelSide tone="#8d95b5" blanket="#8d95b5" />
+      </g>
+    )}
   </svg>
 );

@@ -103,8 +103,10 @@ export type GameResponse = {
   footprints: number[];
   /** TILE_COUNT entries: caravans lost on each tile today. */
   deaths: number[];
-  /** Tents next to you, mirages (they glow from afar), and encounters already met. */
+  /** Tents and ruins next to you, mirages (they glow from afar), and encounters already met. */
   encounters: EncounterView[];
+  /** With the Chinguetti manuscript: the exact direction to the oasis, from where you stand now. */
+  manuscript: { bearing: number } | null;
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
   /** The subreddit this post lives in (for the join prompt). */
