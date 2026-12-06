@@ -2,6 +2,8 @@ import { memo } from 'react';
 import type { GameResponse } from '../shared/api';
 import {
   GRID,
+  SIGN_TEXT,
+  chebyshev,
   colOf,
   neighbours,
   rowOf,
@@ -24,6 +26,7 @@ import {
   RuinsArt,
   SandArt,
   ScorpionMark,
+  SignPost,
   StormMark,
   TentArt,
   ThiefMark,
@@ -232,6 +235,49 @@ export const Board = ({ game, view, onPick }: BoardProps) => {
               {e.kind === 'scorpion' && <ScorpionMark />}
               {e.kind === 'thieves' && <ThiefMark />}
               {e.kind === 'storm' && <StormMark />}
+            </g>
+          );
+        })}
+
+        {/* signs other travelers left. The words show when you are next to one. */}
+        {game.signs.map((sign) => {
+          if (!inView.includes(sign.tile)) return null;
+          const close = chebyshev(sign.tile, run.pos) <= 1;
+          return (
+            <g
+              key={`s${sign.tile}${sign.kind}`}
+              transform={at(sign.tile)}
+              pointerEvents="none"
+            >
+              <g transform="translate(20,8) scale(0.78)">
+                <SignPost kind={sign.kind} dir={sign.dir} count={sign.count} />
+              </g>
+              {close && (
+                <g>
+                  <rect
+                    x="-4"
+                    y="-18"
+                    width="108"
+                    height="26"
+                    rx="13"
+                    fill="#0f1a3a"
+                    fillOpacity="0.92"
+                    stroke="#f2c36b"
+                    strokeWidth="2.4"
+                  />
+                  <text
+                    x="50"
+                    y="-4.5"
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="17"
+                    fontWeight="800"
+                    fill="#fff1cf"
+                  >
+                    {SIGN_TEXT[sign.kind]}
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}

@@ -4,6 +4,7 @@ import type {
   Community,
   EncounterView,
   GameResponse,
+  SignView,
   ResultView,
   RunView,
   WellStat,
@@ -11,8 +12,17 @@ import type {
 import {
   TILE_COUNT,
   finishOps,
+  SIGN_KINDS,
+  SIGN_SIGHT,
   bearingDegrees,
+  chebyshev,
+  choiceOps,
+  compass8,
   generateMap,
+  parseSignField,
+  signChoices,
+  signField,
+  signTile,
   hintFor,
   maxWater,
   pathKinds,
@@ -22,17 +32,21 @@ import {
   visibleTiles,
 } from '../../shared/puzzle';
 import type {
+  ChoiceRecord,
+  EncounterStats,
   Compass8,
   DayMap,
   Pending,
   Run,
   RunStatus,
+  Sign,
+  SignKind,
 } from '../../shared/puzzle';
 
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** Bump the prefix when the rules change so old data cannot mix with new runs. */
-const V = 's5';
+const V = 's6';
 
 const key = {
   run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
@@ -43,6 +57,9 @@ const key = {
   stats: (day: number) => `${V}:d:${day}:stats`,
   done: (day: number) => `${V}:d:${day}:done`,
   commented: (day: number) => `${V}:d:${day}:commented`,
+  enc: (day: number) => `${V}:d:${day}:enc`,
+  signs: (day: number) => `${V}:d:${day}:signs`,
+  signed: (day: number) => `${V}:d:${day}:signed`,
   postDay: (postId: string) => `${V}:post:${postId}:day`,
   posted: (day: number) => `${V}:d:${day}:posted`,
 };
@@ -93,6 +110,33 @@ const isPending = (v: unknown): v is Pending | null => {
   );
 };
 
+const isChoiceRecord = (v: unknown): v is ChoiceRecord => {
+  if (typeof v !== 'object' || v === null) return false;
+  const kind = Reflect.get(v, 'kind');
+  const choice = Reflect.get(v, 'choice');
+  return (
+    (kind === 'thieves' || kind === 'tent') &&
+    (choice === 'pay' ||
+      choice === 'run' ||
+      choice === 'tea' ||
+      choice === 'skip') &&
+    typeof Reflect.get(v, 'escaped') === 'boolean'
+  );
+};
+
+const isChoiceList = (v: unknown): v is ChoiceRecord[] =>
+  Array.isArray(v) && v.every(isChoiceRecord);
+
+const isSign = (v: unknown): v is Sign | null => {
+  if (v === null) return true;
+  if (typeof v !== 'object') return false;
+  const kind = Reflect.get(v, 'kind');
+  return (
+    typeof Reflect.get(v, 'tile') === 'number' &&
+    SIGN_KINDS.some((k) => k === kind)
+  );
+};
+
 /** Parses a stored run. Returns null if the data is missing or malformed. */
 const parseRun = (raw: string | undefined): Run | null => {
   if (!raw) return null;
@@ -113,6 +157,8 @@ const parseRun = (raw: string | undefined): Run | null => {
       erased,
       nomad,
       manuscript,
+      choices,
+      sign,
       status,
     } = {
       day: Reflect.get(v, 'day'),
@@ -128,6 +174,8 @@ const parseRun = (raw: string | undefined): Run | null => {
       erased: Reflect.get(v, 'erased'),
       nomad: Reflect.get(v, 'nomad'),
       manuscript: Reflect.get(v, 'manuscript'),
+      choices: Reflect.get(v, 'choices'),
+      sign: Reflect.get(v, 'sign'),
       status: Reflect.get(v, 'status'),
     };
     if (
@@ -144,6 +192,8 @@ const parseRun = (raw: string | undefined): Run | null => {
       isPending(pending) &&
       isNomad(nomad) &&
       typeof manuscript === 'number' &&
+      isChoiceList(choices) &&
+      isSign(sign) &&
       isStatus(status)
     ) {
       return {
@@ -160,6 +210,8 @@ const parseRun = (raw: string | undefined): Run | null => {
         erased,
         nomad,
         manuscript,
+        choices,
+        sign,
         status,
       };
     }
@@ -213,7 +265,77 @@ export const resetRun = async (map: DayMap, userId: string) => {
   const wasCounted = await redis.hDel(key.done(day), [userId]);
   if (run && wasCounted > 0) await applyAggregates(map, run, -1);
   await redis.hDel(key.commented(day), [userId]);
+  if (run) {
+    // Take back this player's encounter choices and sign too.
+    await Promise.all(
+      run.choices.flatMap((rec) =>
+        choiceOps(rec).map((op) =>
+          redis.hIncrBy(key[op.hash](day), op.field, -1)
+        )
+      )
+    );
+    if (run.sign) {
+      await redis.hIncrBy(key.signs(day), signField(run.sign), -1);
+    }
+  }
+  await redis.hDel(key.signed(day), [userId]);
   await redis.del(key.run(day, userId));
+};
+
+/** Count one encounter choice for the community. */
+export const recordChoice = async (day: number, rec: ChoiceRecord) => {
+  await Promise.all(
+    choiceOps(rec).map((op) => redis.hIncrBy(key[op.hash](day), op.field, 1))
+  );
+  await redis.expire(key.enc(day), KEEP_SECONDS);
+};
+
+export const getEncounterStats = async (
+  day: number
+): Promise<EncounterStats> => {
+  const h = await redis.hGetAll(key.enc(day));
+  return {
+    thieves: {
+      pay: num(h['thieves:pay']),
+      run: num(h['thieves:run']),
+      escaped: num(h['thieves:escaped']),
+    },
+    tent: { tea: num(h['tent:tea']), skip: num(h['tent:skip']) },
+  };
+};
+
+export type SignResult =
+  { ok: true; run: Run } | { ok: false; reason: string; status: 400 | 409 };
+
+/** Leave this player's one sign, from the preset messages only. */
+export const leaveSign = async (
+  map: DayMap,
+  userId: string,
+  run: Run,
+  kind: SignKind
+): Promise<SignResult> => {
+  if (run.status === 'walking') {
+    return { ok: false, reason: 'Finish your journey first', status: 400 };
+  }
+  const tile = signTile(map, run, kind);
+  if (tile === null) {
+    return {
+      ok: false,
+      reason: 'You have no reason for this sign',
+      status: 400,
+    };
+  }
+  const first = await redis.hSetNX(key.signed(map.day), userId, kind);
+  if (first !== 1) {
+    return { ok: false, reason: 'You already left a sign', status: 409 };
+  }
+  const sign: Sign = { tile, kind };
+  await redis.hIncrBy(key.signs(map.day), signField(sign), 1);
+  await redis.expire(key.signs(map.day), KEEP_SECONDS);
+  await redis.expire(key.signed(map.day), KEEP_SECONDS);
+  const withSign: Run = { ...run, sign };
+  await saveRun(userId, withSign);
+  return { ok: true, run: withSign };
 };
 
 export const markCommented = async (day: number, userId: string) => {
@@ -302,15 +424,42 @@ export const buildGame = async (
 ): Promise<GameResponse> => {
   const map = generateMap(day);
   const visible = new Set(visibleTiles(map, run));
-  const [steps, deaths, wellHash, community, mod, commented] =
-    await Promise.all([
-      redis.hGetAll(key.steps(day)),
-      redis.hGetAll(key.deaths(day)),
-      redis.hGetAll(key.wells(day)),
-      getCommunity(day),
-      isModerator(),
-      redis.hGet(key.commented(day), userId),
-    ]);
+  const [
+    steps,
+    deaths,
+    wellHash,
+    community,
+    mod,
+    commented,
+    encStats,
+    signHash,
+  ] = await Promise.all([
+    redis.hGetAll(key.steps(day)),
+    redis.hGetAll(key.deaths(day)),
+    redis.hGetAll(key.wells(day)),
+    getCommunity(day),
+    isModerator(),
+    redis.hGet(key.commented(day), userId),
+    getEncounterStats(day),
+    redis.hGetAll(key.signs(day)),
+  ]);
+
+  // Signs you can spot: on tiles you have seen, or within a few tiles of the caravan.
+  const signs: SignView[] = [];
+  for (const [field, value] of Object.entries(signHash)) {
+    const sign = parseSignField(field);
+    const count = num(value);
+    if (!sign || count <= 0) continue;
+    if (!visible.has(sign.tile) && chebyshev(sign.tile, run.pos) > SIGN_SIGHT) {
+      continue;
+    }
+    signs.push({
+      tile: sign.tile,
+      kind: sign.kind,
+      count,
+      dir: sign.kind === 'oasis' ? compass8(sign.tile, map.oasis) : null,
+    });
+  }
 
   const wells: WellStat[] = map.wells.map((tile) => {
     const visits = num(wellHash[`${tile}:visits`]);
@@ -352,6 +501,8 @@ export const buildGame = async (
     nomad: run.nomad,
   };
 
+  const finished = run.status !== 'walking';
+
   return {
     type: 'game',
     day,
@@ -370,6 +521,10 @@ export const buildGame = async (
             stepsLeft: run.manuscript,
           }
         : null,
+    encounterStats: encStats,
+    signs,
+    signChoices: finished && !run.sign ? signChoices(map, run) : [],
+    mySign: run.sign?.kind ?? null,
     wells,
     subreddit: context.subredditName ?? '',
     community,

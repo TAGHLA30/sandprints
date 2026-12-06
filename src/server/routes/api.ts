@@ -3,6 +3,7 @@ import { context, reddit } from '@devvit/web/server';
 import type {
   ChooseResponse,
   CommentResponse,
+  SignResponse,
   JoinResponse,
   ErrorResponse,
   GameResponse,
@@ -19,6 +20,7 @@ import {
   isWellDryFor,
   newRun,
 } from '../../shared/puzzle';
+import { SIGN_KINDS } from '../../shared/puzzle';
 import type { Choice } from '../../shared/puzzle';
 import {
   buildGame,
@@ -26,8 +28,10 @@ import {
   dayForPost,
   getCommunity,
   isModerator,
+  leaveSign,
   loadRun,
   markCommented,
+  recordChoice,
   recordFinish,
   resetRun,
   saveRun,
@@ -147,6 +151,9 @@ api.post('/choose', async (c) => {
     if (!result.ok) return c.json<ErrorResponse>(fail(result.reason), 400);
 
     await saveRun(player.userId, result.run);
+    // Count what this player decided, for the stats on later choice cards.
+    const made = result.run.choices[result.run.choices.length - 1];
+    if (made) await recordChoice(day, made);
     if (result.run.status !== 'walking') {
       await recordFinish(map, player.userId, result.run);
     }
@@ -236,5 +243,42 @@ api.post('/join', async (c) => {
   } catch (error) {
     console.error('API join error:', error);
     return c.json<ErrorResponse>(fail('Could not join'), 500);
+  }
+});
+
+/** After the journey: leave one sign for other travelers, from the preset messages. */
+api.post('/sign', async (c) => {
+  try {
+    const player = await getPlayer();
+    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
+
+    const body: unknown = await c.req.json().catch(() => null);
+    const wanted =
+      typeof body === 'object' && body !== null
+        ? Reflect.get(body, 'sign')
+        : null;
+    const kind = SIGN_KINDS.find((k) => k === wanted);
+    if (!kind) return c.json<ErrorResponse>(fail('Bad sign'), 400);
+
+    const day = await dayForPost();
+    const map = generateMap(day);
+    const run = await loadRun(day, player.userId);
+    if (!run)
+      return c.json<ErrorResponse>(fail('Finish your journey first'), 400);
+
+    const result = await leaveSign(map, player.userId, run, kind);
+    if (!result.ok) {
+      return c.json<ErrorResponse>(fail(result.reason), result.status);
+    }
+    const game = await buildGame(
+      day,
+      player.userId,
+      player.username,
+      result.run
+    );
+    return c.json<SignResponse>({ type: 'sign', game });
+  } catch (error) {
+    console.error('API sign error:', error);
+    return c.json<ErrorResponse>(fail('Could not leave the sign'), 500);
   }
 });

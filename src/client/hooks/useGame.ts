@@ -7,6 +7,7 @@ import type {
   GameResponse,
   MoveResponse,
   ResetResponse,
+  SignResponse,
 } from '../../shared/api';
 import {
   CAMEL_WATER,
@@ -17,7 +18,13 @@ import {
   TEA_GAIN,
   STORM_PUSH,
 } from '../../shared/puzzle';
-import type { Choice, ChoiceEvent, Dir, MoveEvent } from '../../shared/puzzle';
+import type {
+  Choice,
+  ChoiceEvent,
+  Dir,
+  MoveEvent,
+  SignKind,
+} from '../../shared/puzzle';
 
 /** A short message over the board. `icon` picks the little picture next to the text. */
 export type NoteIcon =
@@ -224,6 +231,32 @@ export const useGame = () => {
     }
   }, []);
 
+  /** Leave my one sign for other travelers (preset messages only). */
+  const leaveSign = useCallback(async (sign: SignKind) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sign }),
+      });
+      if (!res.ok) throw new Error(await errorText(res));
+      const data: SignResponse = await res.json();
+      setGame(data.game);
+      showToast('Sign left for other travelers!');
+    } catch (err) {
+      console.error('Sign failed', err);
+      showToast(
+        err instanceof Error ? err.message : 'Could not leave the sign'
+      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
+
   /** One tap to join the subreddit. Returns true when it worked. */
   const join = useCallback(async (): Promise<boolean> => {
     try {
@@ -247,6 +280,7 @@ export const useGame = () => {
     choose,
     reset,
     post,
+    leaveSign,
     join,
   } as const;
 };

@@ -3,12 +3,14 @@ import type {
   Choice,
   ChoiceEvent,
   Compass8,
+  EncounterStats,
   Dir,
   EncounterKind,
   Hint,
   MoveEvent,
   Pending,
   RunStatus,
+  SignKind,
   StepKind,
   Terrain,
 } from './puzzle';
@@ -88,6 +90,16 @@ export type ResultView = {
   share: string;
 };
 
+/** A traveler's sign the player can see on the map. */
+export type SignView = {
+  tile: number;
+  kind: SignKind;
+  /** How many travelers left this same sign here. */
+  count: number;
+  /** For "Oasis this way": which way the oasis lies from this sign. */
+  dir: Compass8 | null;
+};
+
 export type GameResponse = {
   type: 'game';
   day: number;
@@ -107,6 +119,14 @@ export type GameResponse = {
   encounters: EncounterView[];
   /** With the Chinguetti manuscript: the exact direction to the oasis, for a few steps. */
   manuscript: { bearing: number; stepsLeft: number } | null;
+  /** What earlier players chose at encounters today (for the choice cards). */
+  encounterStats: EncounterStats;
+  /** Travelers' signs near you or on tiles you have seen. */
+  signs: SignView[];
+  /** After the journey: the signs you could leave (empty once you have left one). */
+  signChoices: SignKind[];
+  /** The sign you left, if any. */
+  mySign: SignKind | null;
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
   /** The subreddit this post lives in (for the join prompt). */
@@ -146,4 +166,11 @@ export type CommentResponse = {
 export type JoinResponse = {
   type: 'join';
   joined: true;
+};
+
+export type SignRequest = { sign: SignKind };
+
+export type SignResponse = {
+  type: 'sign';
+  game: GameResponse;
 };

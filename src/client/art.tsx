@@ -1389,3 +1389,153 @@ export const CamelPip = ({
     )}
   </svg>
 );
+
+// ---------- travelers' signs ----------
+
+type SignDir = keyof typeof COMPASS_ANGLE;
+
+/** The picture on a sign's wooden plank, drawn around (0,0). */
+const SignGlyph = ({
+  kind,
+  dir,
+}: {
+  kind: 'thieves' | 'well' | 'oasis' | 'danger';
+  dir: SignDir | null;
+}) => {
+  if (kind === 'thieves') {
+    return (
+      <g>
+        <path
+          d="M-12,-12 L12,12 M12,-12 L-12,12"
+          stroke="#e0503a"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <circle cx="-13" cy="-13" r="3.4" fill="#fff1cf" />
+        <circle cx="13" cy="-13" r="3.4" fill="#fff1cf" />
+      </g>
+    );
+  }
+  if (kind === 'well') {
+    return (
+      <path
+        d="M0,-15 C-10,-3 -14,3 -14,8 a14,14 0 0 0 28,0 C14,3 10,-3 0,-15 Z"
+        fill="#6ccdf2"
+        stroke="#1f6c94"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  if (kind === 'oasis') {
+    return (
+      <path
+        transform={`rotate(${COMPASS_ANGLE[dir ?? 'N']})`}
+        d="M0,-16 L12,2 L4,2 L4,15 L-4,15 L-4,2 L-12,2 Z"
+        fill="#5fcf80"
+        stroke="#1f6b3a"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  return (
+    <g>
+      <path
+        d="M0,-16 L16,13 L-16,13 Z"
+        fill="#ffcf3a"
+        stroke="#7a5a00"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <rect x="-2" y="-6" width="4" height="11" rx="2" fill="#3b2a00" />
+      <circle cy="9" r="2.2" fill="#3b2a00" />
+    </g>
+  );
+};
+
+/** A wooden signpost a traveler left on a tile. `count` shows when several left the same one. */
+export const SignPost = ({
+  kind,
+  dir,
+  count,
+}: {
+  kind: 'thieves' | 'well' | 'oasis' | 'danger';
+  dir: SignDir | null;
+  count: number;
+}) => (
+  <g>
+    <ellipse cx="50" cy="88" rx="22" ry="5" fill="#5a2d12" opacity="0.3" />
+    <rect
+      x="45"
+      y="40"
+      width="10"
+      height="48"
+      rx="2"
+      fill="#7a4a2a"
+      stroke="#3b2418"
+      strokeWidth="2"
+    />
+    <g transform="rotate(-4 50 30)">
+      <rect
+        x="12"
+        y="8"
+        width="76"
+        height="44"
+        rx="8"
+        fill="#b57a3e"
+        stroke="#5a3a1a"
+        strokeWidth="3.4"
+      />
+      <path
+        d="M20,16 L80,16 M20,44 L80,44"
+        stroke="#8a5a2a"
+        strokeWidth="2"
+        opacity="0.6"
+      />
+      <circle cx="20" cy="30" r="2.2" fill="#3b2418" />
+      <circle cx="80" cy="30" r="2.2" fill="#3b2418" />
+      <g transform="translate(50,30)">
+        <SignGlyph kind={kind} dir={dir} />
+      </g>
+    </g>
+    {count > 1 && (
+      <g>
+        <circle
+          cx="86"
+          cy="12"
+          r="12"
+          fill="#0f1a3a"
+          stroke="#fff1cf"
+          strokeWidth="2"
+        />
+        <text
+          x="86"
+          y="13"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize="15"
+          fontWeight="800"
+          fill="#fff1cf"
+        >
+          {count}
+        </text>
+      </g>
+    )}
+  </g>
+);
+
+/** A sign's picture as a round icon, for buttons. */
+export const SignIcon = ({
+  kind,
+  size,
+  className,
+}: {
+  kind: 'thieves' | 'well' | 'oasis' | 'danger';
+  size?: number;
+  className?: string;
+}) => (
+  <svg viewBox="0 0 100 100" {...svgProps(size ?? 40, className)}>
+    <SignPost kind={kind} dir="N" count={1} />
+  </svg>
+);

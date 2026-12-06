@@ -9,8 +9,8 @@ browser APIs).
 ## Game design (v2: exploration adventure; v1 classic is the git tag `v1-classic`)
 
 The player feels lost in a big desert. Built in 4 parts, one commit each:
-**Part 1 exploration (done)**, **Part 2 encounters (done)**, **Part 3 camels as lives (done)**, Part 4
-community encounter stats and travelers' signs.
+**Part 1 exploration (done)**, **Part 2 encounters (done)**, **Part 3 camels as lives (done)**, **Part 4
+community encounter stats and travelers' signs (done)**.
 
 - One 15×15 desert per UTC day, the same for every player. Day #1 = 2026-12-06 UTC
   (`getDayNumber` in `src/shared/api.ts`). Tiles are always square.
@@ -75,6 +75,19 @@ community encounter stats and travelers' signs.
 - The next players see this on the map. Darker sand means more footprints, and the
   footprints show through the fog so players can follow the crowd. A bone marks a death
   tile. Every well shows "% dry" from earlier players (even in the fog).
+- **Encounter stats** (Part 4): every choice at thieves and tents is counted per day
+  (`run.choices`, `choiceOps`, hash `enc`). The choice card shows what earlier travelers did:
+  "62% paid the thieves", "75% of runners escaped", "N travelers today", or "You are the
+  first to meet them today". A moderator reset takes the player's choices back.
+- **Travelers' signs** (Part 4): after a finished run the player can leave ONE sign, from 4
+  preset messages only (`SIGN_TEXT`): "Thieves here!", "Good well", "Oasis this way",
+  "Danger!". The server picks the tile from what happened in the run (`signTile`): where
+  you met thieves; the last live well you drank from; 6 steps before the end of a winning
+  run (the sign shows an arrow towards the oasis); where you died, or where a scorpion or
+  sandstorm hit. A message with no reason in your run is not offered. Signs are counted per
+  tile and kind (hash `signs`, shown as a number if several travelers left the same one)
+  and are visible on tiles you have seen or within 3 tiles of the caravan. The words show
+  when you are next to a sign. `POST /api/sign`; a moderator reset removes your sign.
 - Route = the wells you visited, in order ("B-D"), or "direct". The end screen shows
   "Only X% of players took your path".
 
@@ -119,22 +132,25 @@ community encounter stats and travelers' signs.
   `applyMove`, `visibleTiles`, `isWellDryFor`, `routeSignature` and `resultLine`.
   The tests are in `puzzle.test.ts` (`npm run test:unit`).
 - `src/shared/api.ts`: request and response types shared by client and server.
-- `src/server/routes/api.ts`: all `/api/*` routes (`/game`, `/move`, `/choose`, `/reset`, `/comment`, `/join`, `/splash`). The server is authoritative:
+- `src/server/routes/api.ts`: all `/api/*` routes (`/game`, `/move`, `/choose`, `/sign`, `/reset`, `/comment`, `/join`, `/splash`). The server is authoritative:
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number; all keys start with `s5:`, bump it when rules change)
+## Redis keys (`d` = day number; all keys start with `s6:`, bump it when rules change)
 
-| Key                  | Type                                         | Meaning                                        |
-| -------------------- | -------------------------------------------- | ---------------------------------------------- |
-| `d:{d}:run:{userId}` | string (JSON `Run`)                          | the player's run today                         |
-| `d:{d}:steps`        | hash tile → count                            | players who walked each tile (once per player) |
-| `d:{d}:deaths`       | hash tile → count                            | where caravans died                            |
-| `d:{d}:wells`        | hash `{tile}:visits` / `{tile}:dry` → count  | well discoveries                               |
-| `d:{d}:routes`       | hash route → count                           | finished runs per route                        |
-| `d:{d}:stats`        | hash `finished` / `crossed` / `died` → count | totals (splash shows `crossed`)                |
-| `d:{d}:commented`    | hash userId → 1                              | at most one result comment per player          |
-| `post:{postId}:day`  | string                                       | which day a post plays                         |
+| Key                  | Type                                                                                      | Meaning                                        |
+| -------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `d:{d}:run:{userId}` | string (JSON `Run`)                                                                       | the player's run today                         |
+| `d:{d}:steps`        | hash tile → count                                                                         | players who walked each tile (once per player) |
+| `d:{d}:deaths`       | hash tile → count                                                                         | where caravans died                            |
+| `d:{d}:wells`        | hash `{tile}:visits` / `{tile}:dry` → count                                               | well discoveries                               |
+| `d:{d}:routes`       | hash route → count                                                                        | finished runs per route                        |
+| `d:{d}:stats`        | hash `finished` / `crossed` / `died` → count                                              | totals (splash shows `crossed`)                |
+| `d:{d}:enc`          | hash `thieves:pay` / `thieves:run` / `thieves:escaped` / `tent:tea` / `tent:skip` → count | choices at encounters                          |
+| `d:{d}:signs`        | hash `{tile}:{kind}` → count                                                              | travelers' signs                               |
+| `d:{d}:signed`       | hash userId → kind                                                                        | one sign per player                            |
+| `d:{d}:commented`    | hash userId → 1                                                                           | at most one result comment per player          |
+| `post:{postId}:day`  | string                                                                                    | which day a post plays                         |
 
 ## Workflow
 

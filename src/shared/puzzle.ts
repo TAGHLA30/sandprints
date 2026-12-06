@@ -77,6 +77,10 @@ export type Run = {
   nomad: Compass8 | null;
   /** Steps left on the Chinguetti manuscript's exact compass (0 = none or faded). */
   manuscript: number;
+  /** Every choice made at an encounter, for the community stats. */
+  choices: ChoiceRecord[];
+  /** The one sign this player left after the journey. */
+  sign: Sign | null;
   status: RunStatus;
 };
 
@@ -100,6 +104,19 @@ export type Choice = 'pay' | 'run' | 'tea' | 'skip';
 
 export type ChoiceEvent =
   'paid' | 'escaped' | 'robbed' | 'tea' | 'skipped' | 'died';
+
+/** What one player decided at one encounter. Counted for the community. */
+export type ChoiceRecord = {
+  kind: 'thieves' | 'tent';
+  choice: Choice;
+  /** Only for "run": did this player get away? */
+  escaped: boolean;
+};
+
+export type SignKind = 'thieves' | 'well' | 'oasis' | 'danger';
+
+/** A traveler's sign left on a tile for later players. */
+export type Sign = { tile: number; kind: SignKind };
 
 export type ChoiceResult =
   { ok: true; run: Run; event: ChoiceEvent } | { ok: false; reason: string };
@@ -525,6 +542,8 @@ export const newRun = (map: DayMap): Run => ({
   erased: [],
   nomad: null,
   manuscript: 0,
+  choices: [],
+  sign: null,
   status: 'walking',
 });
 
@@ -642,17 +661,24 @@ export const applyChoice = (
   if (run.status !== 'walking' || !pending) {
     return { ok: false, reason: 'Nothing to decide' };
   }
-  const moved: Run = { ...run, pending: null };
+  const moved: Run = { ...run, pending: null, choices: [...run.choices] };
+  const record = (c: Choice, escaped = false) =>
+    moved.choices.push({ kind: pending.kind, choice: c, escaped });
 
   if (pending.kind === 'thieves') {
     if (choice === 'pay') {
       if (run.water <= THIEVES_PAY)
         return { ok: false, reason: 'Not enough water to pay' };
       moved.water = run.water - THIEVES_PAY;
+      record('pay');
       return { ok: true, run: moved, event: 'paid' };
     }
     if (choice === 'run') {
-      if (escapes) return { ok: true, run: moved, event: 'escaped' };
+      if (escapes) {
+        record('run', true);
+        return { ok: true, run: moved, event: 'escaped' };
+      }
+      record('run', false);
       moved.water = Math.max(0, run.water - THIEVES_STEAL);
       if (moved.water === 0) {
         moved.status = 'dead';
@@ -666,9 +692,13 @@ export const applyChoice = (
   if (choice === 'tea') {
     moved.water = Math.min(maxWater(run.camels), run.water + TEA_GAIN);
     moved.nomad = compass8(run.pos, map.oasis);
+    record('tea');
     return { ok: true, run: moved, event: 'tea' };
   }
-  if (choice === 'skip') return { ok: true, run: moved, event: 'skipped' };
+  if (choice === 'skip') {
+    record('skip');
+    return { ok: true, run: moved, event: 'skipped' };
+  }
   return { ok: false, reason: 'Drink tea or keep walking' };
 };
 
@@ -772,7 +802,8 @@ export const shareText = (map: DayMap, run: Run, routePct: number): string => {
 // ---------- community counters ----------
 
 /** The Redis hashes that hold a day's community numbers. */
-export type HashName = 'steps' | 'deaths' | 'wells' | 'routes' | 'stats';
+export type HashName =
+  'steps' | 'deaths' | 'wells' | 'routes' | 'stats' | 'enc' | 'signs';
 
 /** One counter to change: hash + field. The server adds +1 (or -1 to undo). */
 export type CounterOp = { hash: HashName; field: string };
@@ -800,3 +831,94 @@ export const finishOps = (map: DayMap, run: Run): CounterOp[] => [
     ? [{ hash: 'deaths' as const, field: String(run.pos) }]
     : []),
 ];
+
+/** The counters one encounter choice adds (apply with -1 to undo, for a moderator reset). */
+export const choiceOps = (rec: ChoiceRecord): CounterOp[] => {
+  if (rec.kind === 'tent') {
+    return [
+      { hash: 'enc', field: rec.choice === 'tea' ? 'tent:tea' : 'tent:skip' },
+    ];
+  }
+  if (rec.choice === 'pay') return [{ hash: 'enc', field: 'thieves:pay' }];
+  return [
+    { hash: 'enc', field: 'thieves:run' },
+    ...(rec.escaped
+      ? [{ hash: 'enc' as const, field: 'thieves:escaped' }]
+      : []),
+  ];
+};
+
+/** Today's choices at encounters, as counts (the choice cards show these as percentages). */
+export type EncounterStats = {
+  thieves: { pay: number; run: number; escaped: number };
+  tent: { tea: number; skip: number };
+};
+
+// ---------- travelers' signs ----------
+
+export const SIGN_KINDS: SignKind[] = ['thieves', 'well', 'oasis', 'danger'];
+
+/** The preset messages. Players can only pick from these. */
+export const SIGN_TEXT: Record<SignKind, string> = {
+  thieves: 'Thieves here!',
+  well: 'Good well',
+  oasis: 'Oasis this way',
+  danger: 'Danger!',
+};
+
+/** Largest number of tiles (any direction) from which a sign can be spotted. */
+export const SIGN_SIGHT = 3;
+
+/** Straight-line distance counting diagonals as one step. */
+export const chebyshev = (a: number, b: number): number =>
+  Math.max(Math.abs(rowOf(a) - rowOf(b)), Math.abs(colOf(a) - colOf(b)));
+
+const lastWhere = (tiles: number[], test: (tile: number) => boolean) =>
+  [...tiles].reverse().find(test) ?? null;
+
+/**
+ * Where a sign of this kind goes for this finished run, or null if the run gives no reason
+ * for it. Thieves: where you met them. Good well: the last live well you drank from.
+ * Oasis: 6 steps before the end of a winning run (the sign points to the oasis). Danger:
+ * where you died, or where a scorpion or sandstorm hit.
+ */
+export const signTile = (
+  map: DayMap,
+  run: Run,
+  kind: SignKind
+): number | null => {
+  if (run.status === 'walking') return null;
+  const metKind = (tile: number, ...kinds: EncounterKind[]) =>
+    map.encounters.some((e) => e.tile === tile && kinds.includes(e.kind));
+  switch (kind) {
+    case 'thieves':
+      return lastWhere(run.done, (t) => metKind(t, 'thieves'));
+    case 'well':
+      return lastWhere(run.wellsVisited, (t) => !run.dryWells.includes(t));
+    case 'oasis': {
+      if (run.status !== 'won') return null;
+      const tile = run.path[Math.max(0, run.path.length - 7)];
+      return tile !== undefined && tile !== map.oasis ? tile : null;
+    }
+    case 'danger':
+      return run.status === 'dead'
+        ? run.pos
+        : lastWhere(run.done, (t) => metKind(t, 'scorpion', 'storm'));
+  }
+};
+
+/** The signs this player may leave. */
+export const signChoices = (map: DayMap, run: Run): SignKind[] =>
+  SIGN_KINDS.filter((k) => signTile(map, run, k) !== null);
+
+/** Redis field for a sign: the tile and the kind. The value is how many travelers left it. */
+export const signField = (sign: Sign): string => `${sign.tile}:${sign.kind}`;
+
+export const parseSignField = (field: string): Sign | null => {
+  const [tile, kind] = field.split(':');
+  const t = Number.parseInt(tile ?? '', 10);
+  const k = SIGN_KINDS.find((x) => x === kind);
+  return Number.isInteger(t) && t >= 0 && t < TILE_COUNT && k
+    ? { tile: t, kind: k }
+    : null;
+};

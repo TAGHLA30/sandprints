@@ -8,6 +8,7 @@ import type { GameResponse } from '../shared/api';
 import {
   CAMEL_COUNT,
   GRID,
+  SIGN_TEXT,
   HINT_TEXT,
   START_WATER,
   TEA_GAIN,
@@ -20,7 +21,14 @@ import {
   rowOf,
   stepCost,
 } from '../shared/puzzle';
-import type { Choice, Dir, Pending, StepKind } from '../shared/puzzle';
+import type {
+  Choice,
+  Dir,
+  EncounterStats,
+  Pending,
+  SignKind,
+  StepKind,
+} from '../shared/puzzle';
 import type { Note } from './hooks/useGame';
 import {
   BoneIcon,
@@ -35,6 +43,7 @@ import {
   HoofprintsIcon,
   ManuscriptIcon,
   OasisIcon,
+  SignIcon,
   SandArt,
   SkullIcon,
   TeaIcon,
@@ -317,6 +326,7 @@ type EndSheetProps = {
   onPost: () => void;
   onCopy: () => void;
   onJoin: () => void;
+  onSign: (kind: SignKind) => void;
   joined: boolean;
   onReset: () => void;
   onClose: () => void;
@@ -328,6 +338,7 @@ const EndSheet = ({
   onPost,
   onCopy,
   onJoin,
+  onSign,
   joined,
   onReset,
   onClose,
@@ -399,6 +410,39 @@ const EndSheet = ({
           'Post my journey'
         )}
       </Chunky>
+
+      {(game.signChoices.length > 0 || game.mySign) && (
+        <div className="flex flex-col gap-2 rounded-2xl border-2 border-[#f2c36b]/60 bg-[#3a2a1a]/70 p-3">
+          <p className="text-lg font-extrabold leading-tight text-[#fff1cf]">
+            Leave a sign for other travelers
+          </p>
+          {game.mySign ? (
+            <p className="flex items-center gap-2 text-base font-extrabold text-[#9be37a]">
+              <CheckIcon size={24} /> Your sign: {SIGN_TEXT[game.mySign]}
+            </p>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-[#f2c36b]">
+                One sign. Later players will see it on the map.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {game.signChoices.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onSign(kind)}
+                    className="flex min-h-[56px] cursor-pointer items-center gap-2 rounded-xl border-b-4 border-[#5a3a1a] bg-[#b57a3e] px-2 py-1 text-left text-sm font-extrabold leading-tight text-white shadow-md transition active:translate-y-[2px] active:border-b-2 disabled:opacity-60"
+                  >
+                    <SignIcon kind={kind} size={38} className="shrink-0" />
+                    {SIGN_TEXT[kind]}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       <Chunky tone="blue" onClick={onCopy}>
         Copy my result
@@ -566,8 +610,63 @@ const NoteGlyph = ({ icon }: { icon: Note['icon'] }) => {
   return <EncounterIcon kind={icon} size={30} />;
 };
 
+const percent = (part: number, whole: number): number =>
+  whole > 0 ? Math.round((part / whole) * 100) : 0;
+
+/** What earlier travelers did here today, as short lines under the buttons. */
+const CrowdLines = ({
+  pending,
+  stats,
+}: {
+  pending: Pending;
+  stats: EncounterStats;
+}) => {
+  const lines: { pct: number; text: string }[] = [];
+  let travelers: number;
+  if (pending.kind === 'thieves') {
+    const { pay, run, escaped } = stats.thieves;
+    travelers = pay + run;
+    if (travelers > 0) {
+      lines.push({ pct: percent(pay, travelers), text: 'paid the thieves' });
+    }
+    if (run > 0) {
+      lines.push({ pct: percent(escaped, run), text: 'of runners escaped' });
+    }
+  } else {
+    const { tea, skip } = stats.tent;
+    travelers = tea + skip;
+    if (travelers > 0) {
+      lines.push({ pct: percent(tea, travelers), text: 'drank the tea' });
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1 rounded-xl bg-white/10 px-3 py-2 text-left">
+      {lines.length === 0 ? (
+        <p className="text-center text-sm font-bold text-[#fff1cf]">
+          You are the first to meet them today
+        </p>
+      ) : (
+        <>
+          {lines.map((l) => (
+            <p key={l.text} className="text-sm font-bold text-[#fff1cf]">
+              <span className="text-lg font-extrabold text-[#f2c36b]">
+                {l.pct}%
+              </span>{' '}
+              {l.text}
+            </p>
+          ))}
+          <p className="text-xs font-semibold text-[#fff1cf]/70">
+            {travelers} {travelers === 1 ? 'traveler' : 'travelers'} today
+          </p>
+        </>
+      )}
+    </div>
+  );
+};
+
 type EncounterCardProps = {
   pending: Pending;
+  stats: EncounterStats;
   water: number;
   busy: boolean;
   onChoose: (choice: Choice) => void;
@@ -576,6 +675,7 @@ type EncounterCardProps = {
 /** The choice card: the caravan stands still until the player decides. */
 const EncounterCard = ({
   pending,
+  stats,
   water,
   busy,
   onChoose,
@@ -598,6 +698,7 @@ const EncounterCard = ({
             ? 'They block your way.'
             : 'A nomad invites you to share atay (tea).'}
         </p>
+        <CrowdLines pending={pending} stats={stats} />
         {thieves ? (
           <>
             <Chunky
@@ -643,8 +744,18 @@ const EncounterCard = ({
 // ---------- app ----------
 
 export const App = () => {
-  const { game, error, busy, note, move, choose, reset, post, join } =
-    useGame();
+  const {
+    game,
+    error,
+    busy,
+    note,
+    move,
+    choose,
+    reset,
+    post,
+    leaveSign,
+    join,
+  } = useGame();
   const { ref: mainRef, view } = useBoardView();
   const swiped = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -782,6 +893,7 @@ export const App = () => {
             {game.run.pending && (
               <EncounterCard
                 pending={game.run.pending}
+                stats={game.encounterStats}
                 water={game.run.water}
                 busy={busy}
                 onChoose={(c) => void choose(c)}
@@ -813,6 +925,7 @@ export const App = () => {
           onPost={() => void post()}
           onCopy={() => void copy()}
           onJoin={() => void joinNow()}
+          onSign={(kind) => void leaveSign(kind)}
           joined={joined}
           onReset={() => {
             setSheetOpen(true);

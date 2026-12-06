@@ -15,7 +15,14 @@ import {
   CAMEL_COUNT,
   CAMEL_WATER,
   MANUSCRIPT_STEPS,
+  SIGN_KINDS,
+  SIGN_TEXT,
   applyChoice,
+  choiceOps,
+  parseSignField,
+  signChoices,
+  signField,
+  signTile,
   bearingDegrees,
   applyMove,
   avoidCostLimit,
@@ -671,5 +678,128 @@ describe('share text with lost camels', () => {
     const won = walk(m, repeat('up', 14));
     assert.ok(!shareText(m, won, 50).includes('🐪2'));
     assert.ok(shareText(m, { ...won, camels: 2 }, 50).includes('🐪2 left'));
+  });
+});
+
+describe('encounter stats for the choice cards', () => {
+  const tile = toIndex(BOTTOM - 4, MID);
+
+  it('every choice is recorded, with whether the run got away', () => {
+    const m = testMap({}, [{ tile, kind: 'thieves' }]);
+    const at = stood(m, repeat('up', 4));
+    const away = applyChoice(m, at, 'run', true);
+    const robbed = applyChoice(m, at, 'run', false);
+    const paid = applyChoice(m, at, 'pay', false);
+    assert.ok(away.ok && robbed.ok && paid.ok);
+    if (away.ok && robbed.ok && paid.ok) {
+      assert.deepEqual(away.run.choices, [
+        { kind: 'thieves', choice: 'run', escaped: true },
+      ]);
+      assert.deepEqual(robbed.run.choices, [
+        { kind: 'thieves', choice: 'run', escaped: false },
+      ]);
+      assert.deepEqual(paid.run.choices, [
+        { kind: 'thieves', choice: 'pay', escaped: false },
+      ]);
+    }
+  });
+
+  it('turns choices into counters, and the same list undoes them', () => {
+    const fields = (rec: Parameters<typeof choiceOps>[0]) =>
+      choiceOps(rec).map((o) => o.field);
+    assert.deepEqual(
+      fields({ kind: 'thieves', choice: 'pay', escaped: false }),
+      ['thieves:pay']
+    );
+    assert.deepEqual(
+      fields({ kind: 'thieves', choice: 'run', escaped: true }),
+      ['thieves:run', 'thieves:escaped']
+    );
+    assert.deepEqual(
+      fields({ kind: 'thieves', choice: 'run', escaped: false }),
+      ['thieves:run']
+    );
+    assert.deepEqual(fields({ kind: 'tent', choice: 'tea', escaped: false }), [
+      'tent:tea',
+    ]);
+    assert.deepEqual(fields({ kind: 'tent', choice: 'skip', escaped: false }), [
+      'tent:skip',
+    ]);
+  });
+});
+
+describe("travelers' signs", () => {
+  const thieves = toIndex(BOTTOM - 3, MID);
+  const well = toIndex(BOTTOM - 1, MID);
+  const scorpion = toIndex(BOTTOM - 6, MID);
+  const map = () =>
+    testMap({ [well]: 'well' }, [
+      { tile: thieves, kind: 'thieves' },
+      { tile: scorpion, kind: 'scorpion' },
+    ]);
+
+  const pay = (m: DayMap, run: Run): Run => {
+    const r = applyChoice(m, run, 'pay', false);
+    assert.ok(r.ok);
+    return r.ok ? r.run : run;
+  };
+
+  it('only exist after the journey and only for something that happened', () => {
+    const m = map();
+    const walking = walk(m, ['up']);
+    assert.deepEqual(signChoices(m, walking), []);
+    const won = walk(testMap(), repeat('up', 14));
+    assert.deepEqual(signChoices(testMap(), won), ['oasis']);
+  });
+
+  it('thieves, good well and danger go where they happened', () => {
+    const m = map();
+    let run = walk2(m, newRun(m), repeat('up', 3)); // meets the thieves
+    run = pay(m, run);
+    assert.equal(run.pending, null);
+    run = walk2(m, run, repeat('down', 2)); // back onto the well
+    const dead = { ...run, status: 'dead' as const, pos: scorpion };
+    assert.equal(signTile(m, dead, 'thieves'), thieves);
+    assert.equal(signTile(m, dead, 'well'), well);
+    assert.equal(signTile(m, dead, 'danger'), scorpion);
+    assert.equal(signTile(m, dead, 'oasis'), null);
+    assert.deepEqual(signChoices(m, dead), ['thieves', 'well', 'danger']);
+  });
+
+  it('a dry well is not a good well', () => {
+    const m = map();
+    const run = walk(m, ['up'], always);
+    assert.equal(run.dryWells.length, 1);
+    assert.equal(signTile(m, { ...run, status: 'dead' }, 'well'), null);
+  });
+
+  it('a scorpion or a storm earns a danger sign even if you won', () => {
+    const m = testMap({}, [{ tile: scorpion, kind: 'scorpion' }]);
+    const run = stood(m, repeat('up', 14));
+    assert.equal(run.status, 'won');
+    assert.equal(signTile(m, run, 'danger'), scorpion);
+  });
+
+  it('Oasis this way sits 6 steps before the end of a winning run', () => {
+    const m = testMap();
+    const run = walk(m, repeat('up', 14));
+    assert.equal(signTile(m, run, 'oasis'), run.path[run.path.length - 7]);
+    assert.notEqual(signTile(m, run, 'oasis'), m.oasis);
+  });
+
+  it('has four preset messages and a field format that round-trips', () => {
+    assert.deepEqual(
+      SIGN_KINDS.map((k) => SIGN_TEXT[k]),
+      ['Thieves here!', 'Good well', 'Oasis this way', 'Danger!']
+    );
+    for (const kind of SIGN_KINDS) {
+      assert.deepEqual(parseSignField(signField({ tile: 42, kind })), {
+        tile: 42,
+        kind,
+      });
+    }
+    assert.equal(parseSignField('nonsense'), null);
+    assert.equal(parseSignField('9999:oasis'), null);
+    assert.equal(parseSignField('5:rude'), null);
   });
 });
