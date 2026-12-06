@@ -1,11 +1,17 @@
 import { memo } from 'react';
 import type { GameResponse } from '../shared/api';
-import { GRID, colOf, neighbours, rowOf, stepCost } from '../shared/puzzle';
+import {
+  GRID,
+  colOf,
+  neighbours,
+  rowOf,
+  stepCost,
+  toIndex,
+} from '../shared/puzzle';
 import type { Terrain } from '../shared/puzzle';
 import {
   ArtDefs,
   BoneMark,
-  CampArt,
   CamelTop,
   CrowdPrints,
   DuneArt,
@@ -17,9 +23,11 @@ import {
   WellArt,
   WellBeacon,
 } from './art';
+import { cameraFor } from './camera';
+import type { BoardView } from './camera';
 
 const S = 100; // tiles are always square
-const SIZE = GRID * S;
+const WORLD = GRID * S;
 const CARAVAN = 4; // guide + 3 camels
 const CAMEL_SCALE = 1.25;
 const GUIDE_SCALE = 1.6;
@@ -52,16 +60,16 @@ type Spot = { x: number; y: number; angle: number };
 /** Where the guide (0) and each camel (1..3) stand: the leader, then the tiles behind it. */
 const caravanSpots = (path: number[]): Spot[] => {
   const angles = headings(path);
-  const camp = path[0] ?? 0;
-  const side = colOf(camp) <= 4 ? 1 : -1;
+  const start = path[0] ?? 0;
+  const side = colOf(start) <= Math.floor(GRID / 2) ? 1 : -1;
   return Array.from({ length: CARAVAN }, (_, k) => {
     const j = path.length - 1 - k;
     if (j >= 0) {
-      const tile = path[j] ?? camp;
+      const tile = path[j] ?? start;
       return { ...centre(tile), angle: angles[j] ?? 0 };
     }
-    // Not walked yet: wait in a line beside the camp, facing it.
-    const base = centre(camp);
+    // Not walked yet: wait in a line beside the start, facing it.
+    const base = centre(start);
     return {
       x: base.x + side * -j * S * 0.95,
       y: base.y,
@@ -105,7 +113,6 @@ const TileArt = memo(
         </g>
       )}
       {visited && terrain === 'sand' && <HoofMarks seed={seed} />}
-      {terrain === 'camp' && <CampArt />}
       {terrain === 'well' && <WellArt dry={dry} />}
       {bones > 0 && <BoneMark count={bones} />}
     </g>
@@ -115,180 +122,196 @@ TileArt.displayName = 'TileArt';
 
 type BoardProps = {
   game: GameResponse;
+  view: BoardView;
   onPick: (index: number) => void;
 };
 
 const at = (i: number) => `translate(${colOf(i) * S},${rowOf(i) * S})`;
 
-export const Board = ({ game, onPick }: BoardProps) => {
+export const Board = ({ game, view, onPick }: BoardProps) => {
   const { run, tiles, footprints, deaths, wells, community } = game;
   const walking = run.status === 'walking';
   const near = walking ? neighbours(run.pos) : [];
   const spots = caravanSpots(run.path);
   const visited = new Set(run.path);
-  const oasis = tiles.findIndex((t) => t === 'oasis');
   const wellTiles = new Set(wells.map((w) => w.tile));
+  const cam = cameraFor(run.pos, view);
+
+  // Only draw tiles in (or just outside) the window.
+  const r0 = Math.max(0, cam.y - 1);
+  const r1 = Math.min(GRID - 1, cam.y + view.rows);
+  const c0 = Math.max(0, cam.x - 1);
+  const c1 = Math.min(GRID - 1, cam.x + view.cols);
+  const inView: number[] = [];
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) inView.push(toIndex(r, c));
+  }
 
   return (
     <svg
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
-      className="block h-full w-full overflow-visible"
+      viewBox={`0 0 ${view.cols * S} ${view.rows * S}`}
+      className="block h-full w-full"
       style={{ touchAction: 'none' }}
       role="img"
       aria-label="Desert map"
     >
       <ArtDefs />
-      <NightFog width={SIZE} height={SIZE} />
+      <g
+        className="world"
+        style={{ transform: `translate(${-cam.x * S}px, ${-cam.y * S}px)` }}
+      >
+        <NightFog width={WORLD} height={WORLD} />
 
-      {/* what the fog still shows: wells from afar, crowd footprints, bones */}
-      {tiles.map((terrain, i) => {
-        if (terrain) return null;
-        const crowd = crowdLevel(footprints[i] ?? 0, community.finished);
-        const bones = deaths[i] ?? 0;
-        return (
-          <g key={`f${i}`} transform={at(i)} pointerEvents="none">
-            {crowd > 0 && <CrowdPrints level={crowd} glow />}
-            {bones > 0 && <BoneMark count={bones} />}
-            {wellTiles.has(i) && <WellBeacon />}
-          </g>
-        );
-      })}
-
-      {tiles.map((terrain, i) =>
-        terrain ? (
-          <g key={i} transform={at(i)} onClick={() => onPick(i)}>
-            <TileArt
-              terrain={terrain}
-              seed={i + 11}
-              dry={run.dryWells.includes(i)}
-              visited={visited.has(i)}
-              crowd={crowdLevel(footprints[i] ?? 0, community.finished)}
-              bones={deaths[i] ?? 0}
-            />
-          </g>
-        ) : null
-      )}
-
-      {oasis >= 0 && (
-        <g transform={at(oasis)} onClick={() => onPick(oasis)}>
-          <g transform="translate(-15,-4) scale(1.3)">
-            <OasisArt shine />
-          </g>
-        </g>
-      )}
-
-      {/* what earlier players found: how often each well was dry */}
-      {wells.map((w) =>
-        w.dryPct === null ? null : (
-          <g key={`w${w.tile}`} transform={at(w.tile)} pointerEvents="none">
-            <rect
-              x="14"
-              y="4"
-              width="72"
-              height="30"
-              rx="15"
-              fill="#0f1a3a"
-              fillOpacity="0.9"
-              stroke={w.dryPct >= 50 ? '#e0662b' : '#5fcf80'}
-              strokeWidth="3"
-            />
-            <text
-              x="50"
-              y="19.5"
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize="22"
-              fontWeight="800"
-              fill="#fff1cf"
-            >
-              {w.dryPct}% dry
-            </text>
-          </g>
-        )
-      )}
-
-      {near.map((i) => {
-        const terrain = tiles[i];
-        if (!terrain) return null;
-        return (
-          <g
-            key={`r${i}`}
-            transform={at(i)}
-            style={{ cursor: 'pointer' }}
-            onClick={() => onPick(i)}
-          >
-            <rect
-              className="reach-ring"
-              x="7"
-              y="7"
-              width="86"
-              height="86"
-              rx="16"
-              fill="#ff9a1f"
-              fillOpacity="0.3"
-              stroke="#ff8a00"
-              strokeWidth="6"
-            />
-            <rect
-              x="26"
-              y="62"
-              width="48"
-              height="28"
-              rx="14"
-              fill="#0f1a3a"
-              fillOpacity="0.88"
-            />
-            <text
-              x="50"
-              y="76.5"
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize="24"
-              fontWeight="800"
-              fill="#ffe7b0"
-            >
-              −{stepCost(terrain)}
-            </text>
-          </g>
-        );
-      })}
-
-      <g pointerEvents="none">
-        {[...spots].reverse().map((spot, r) => {
-          const k = spots.length - 1 - r;
-          const scale = k === 0 ? GUIDE_SCALE : CAMEL_SCALE;
+        {/* what the fog still shows: wells from afar, crowd footprints, bones */}
+        {inView.map((i) => {
+          if (tiles[i]) return null;
+          const crowd = crowdLevel(footprints[i] ?? 0, community.finished);
+          const bones = deaths[i] ?? 0;
+          if (!crowd && !bones && !wellTiles.has(i)) return null;
           return (
-            <g
-              key={k}
-              className="sprite"
-              style={{
-                transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg) scale(${scale})`,
-                transitionDelay: `${k * 70}ms`,
-              }}
-            >
-              <g
-                key={run.steps}
-                className="walk"
-                style={{ animationDelay: `${k * 70}ms` }}
-              >
-                {k === 0 ? <GuideTop /> : <CamelTop variant={k - 1} />}
-              </g>
+            <g key={`f${i}`} transform={at(i)} pointerEvents="none">
+              {crowd > 0 && <CrowdPrints level={crowd} glow />}
+              {bones > 0 && <BoneMark count={bones} />}
+              {wellTiles.has(i) && <WellBeacon />}
             </g>
           );
         })}
-      </g>
 
-      <rect
-        x="1.5"
-        y="1.5"
-        width={SIZE - 3}
-        height={SIZE - 3}
-        rx="26"
-        fill="none"
-        stroke="#f2c36b"
-        strokeOpacity="0.55"
-        strokeWidth="3"
-      />
+        {inView.map((i) => {
+          const terrain = tiles[i];
+          if (!terrain) return null;
+          return (
+            <g key={i} transform={at(i)} onClick={() => onPick(i)}>
+              <TileArt
+                terrain={terrain}
+                seed={i + 11}
+                dry={run.dryWells.includes(i)}
+                visited={visited.has(i)}
+                crowd={crowdLevel(footprints[i] ?? 0, community.finished)}
+                bones={deaths[i] ?? 0}
+              />
+              {terrain === 'oasis' && (
+                <g transform="translate(-15,-15) scale(1.3)">
+                  <OasisArt shine />
+                </g>
+              )}
+            </g>
+          );
+        })}
+
+        {/* what earlier players found: how often each well was dry */}
+        {wells.map((w) =>
+          w.dryPct === null || !inView.includes(w.tile) ? null : (
+            <g key={`w${w.tile}`} transform={at(w.tile)} pointerEvents="none">
+              <rect
+                x="14"
+                y="4"
+                width="72"
+                height="30"
+                rx="15"
+                fill="#0f1a3a"
+                fillOpacity="0.9"
+                stroke={w.dryPct >= 50 ? '#e0662b' : '#5fcf80'}
+                strokeWidth="3"
+              />
+              <text
+                x="50"
+                y="19.5"
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize="22"
+                fontWeight="800"
+                fill="#fff1cf"
+              >
+                {w.dryPct}% dry
+              </text>
+            </g>
+          )
+        )}
+
+        {near.map((i) => {
+          const terrain = tiles[i];
+          if (!terrain) return null;
+          return (
+            <g
+              key={`r${i}`}
+              transform={at(i)}
+              style={{ cursor: 'pointer' }}
+              onClick={() => onPick(i)}
+            >
+              <rect
+                className="reach-ring"
+                x="7"
+                y="7"
+                width="86"
+                height="86"
+                rx="16"
+                fill="#ff9a1f"
+                fillOpacity="0.3"
+                stroke="#ff8a00"
+                strokeWidth="6"
+              />
+              <rect
+                x="26"
+                y="62"
+                width="48"
+                height="28"
+                rx="14"
+                fill="#0f1a3a"
+                fillOpacity="0.88"
+              />
+              <text
+                x="50"
+                y="76.5"
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize="24"
+                fontWeight="800"
+                fill="#ffe7b0"
+              >
+                −{stepCost(terrain)}
+              </text>
+            </g>
+          );
+        })}
+
+        <g pointerEvents="none">
+          {[...spots].reverse().map((spot, r) => {
+            const k = spots.length - 1 - r;
+            const scale = k === 0 ? GUIDE_SCALE : CAMEL_SCALE;
+            return (
+              <g
+                key={k}
+                className="sprite"
+                style={{
+                  transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg) scale(${scale})`,
+                  transitionDelay: `${k * 70}ms`,
+                }}
+              >
+                <g
+                  key={run.steps}
+                  className="walk"
+                  style={{ animationDelay: `${k * 70}ms` }}
+                >
+                  {k === 0 ? <GuideTop /> : <CamelTop variant={k - 1} />}
+                </g>
+              </g>
+            );
+          })}
+        </g>
+
+        <rect
+          x="1.5"
+          y="1.5"
+          width={WORLD - 3}
+          height={WORLD - 3}
+          rx="26"
+          fill="none"
+          stroke="#f2c36b"
+          strokeOpacity="0.55"
+          strokeWidth="3"
+        />
+      </g>
     </svg>
   );
 };

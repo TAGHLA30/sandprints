@@ -6,29 +6,40 @@ and polished. Read [AGENTS.md](AGENTS.md) for platform rules and code style
 (type aliases, named exports, never cast types, `navigateTo`/`showToast` instead of
 browser APIs).
 
-## Game design
+## Game design (v2: exploration adventure; v1 classic is the git tag `v1-classic`)
 
-- One 9×9 desert grid per UTC day, the same for every player. Day #1 = 2026-12-06 UTC
-  (`getDayNumber` in `src/shared/api.ts`).
-- The player is a camel caravan. It starts at the camp ⛺ (bottom row). The goal is the
-  oasis 🌴 (top rows), which is always visible.
-- Fog of war: you see the terrain of tiles you have visited, the tiles next to the
-  camel, the camp and the oasis. A faint 9×9 grid shows in the fog. **All wells are
-  visible from afar** (a small glowing palm and well), so players choose between a
-  detour to a well and going straight.
-- Water starts at 12. A sand step costs 1, a dune step costs 2, and a well step costs 1.
-- Wells give +4 the first time you step on one. Each well has a daily dry chance
-  (20–80%), rolled once per player from (day, user, well). A restart cannot reroll it,
-  and you only learn the result when you step on the well.
+The player feels lost in a big desert. Built in 4 parts, one commit each:
+**Part 1 exploration (done)**, Part 2 encounters, Part 3 camels as lives, Part 4 community
+encounter stats and travelers' signs.
+
+- One 15×15 desert per UTC day, the same for every player. Day #1 = 2026-12-06 UTC
+  (`getDayNumber` in `src/shared/api.ts`). Tiles are always square.
+- The player is a camel caravan: a guide and 3 camels. It starts on a random tile that
+  looks like plain sand. The start and the oasis are never shown on a map.
+- The camera follows the caravan; the window shows about 7×9 tiles on a phone (more on
+  desktop). No minimap. You see the terrain within 1 tile (8 neighbours) of every tile you
+  have walked, and you remember it. The rest is a night-sky fog with golden stars and a
+  faint grid. **Only wells glow from far away in the fog** (a small glowing palm and
+  well). The oasis shows up only when you are 1 tile away.
+- **Hot/cold hints** (`hintFor`, `HINT_TEXT` in `src/shared/puzzle.ts`): after each step
+  the guide says it in a speech bubble, by straight-line distance to the oasis: far (>9)
+  "The air is dry and burning...", near (5-9) "I smell humidity...", close (<=4) "I hear
+  birds!".
+- Water: each camel carries 8, so max water = camels * 8 (24 now). A sand step costs 1, a
+  dune step costs 2, a well step costs 1.
+- Wells give +4 (up to the max) the first time you step on one. Each well has a daily dry
+  chance (20-60%), rolled once per player from (day, user, well). A restart cannot reroll
+  it, and you only learn the result when you step on the well.
 - Order of a move: pay the step, drink from a fresh live well, then check for a win or
   death. **Reaching the oasis is a win even when water hits 0.** Water 0 anywhere else
   means the caravan dies.
 - Score = water left, then fewer steps. Each player gets one attempt per day.
-- Difficulty by day (`tierForDay`, `TIER_RULES` in `src/shared/puzzle.ts`). The cheapest
-  crossing that ignores wells costs: easy 8–9 (margin 3+), normal 9–10 (margin 2+), hard
-  10–11 (margin 1+, wells help). **Day #1 and every Monday are easy** (most players
-  should win). Friday and Saturday are hard. Every map also has at least 2 wells within
-  3 tiles of the cheapest route. Tests check 2 years of days. Tiles are always square.
+- Difficulty by day (`tierForDay`, `TIER_RULES`). The cheapest crossing that ignores wells
+  costs: easy 12-15 (margin 9+ of 24 water), normal 15-18 (margin 6+), hard 18-21
+  (margin 3+). The margin pays for wandering and encounters. **Day #1 and every Monday are
+  easy**; Friday and Saturday are hard. Each map has 9-10 wells, at least 3 within 3 tiles
+  of the cheapest route. The start-to-oasis distance is 12-20 depending on the tier, in a
+  random direction. Tests check 2 years of days.
 
 ## Community hook (the most important part)
 
@@ -47,8 +58,9 @@ browser APIs).
   who crossed today, and a "Start today's journey" button.
 - **Game** (`src/client/game.tsx`): mobile-first and fits the viewport with no
   scrolling. The top bar shows the day (with date), a big water bar with a water-skin
-  icon, and steps. Below it is the square board. Tapping a glowing tile next to the
-  caravan moves it (swipe and arrow keys also work).
+  icon, and steps. Below it is the scrolling board (`board.tsx`, `camera.ts`). Tapping a
+  glowing tile next to the caravan moves it (swipe and arrow keys also work). On short
+  landscape screens the info sits beside the board.
 - **Post title:** "Sandprints · Day #N (Mon DD)", e.g. "Sandprints · Day #12 (Dec 17)".
 - **End sheet** (a bottom sheet over the board, can be collapsed): result, the path as
   colored squares (sand, dune, well, dry well, oasis), "Only X% of players took your
@@ -67,10 +79,11 @@ browser APIs).
   on a night sky, Chinguetti stone tower, sunset caravan.
 - Art: `src/client/art.tsx` (icons, tiles, caravan sprites), `board.tsx` (the SVG board
   with fog, glowing reachable tiles and the caravan), `backdrop.tsx` (page background).
-  Tiles are 100×100 SVG units. The caravan is a guide
+  Tiles are 100×100 SVG units; the whole world is one SVG group that slides under the
+  window. The caravan is a guide
   plus 3 camels that follow the path tile by tile (CSS transitions + walk animation).
 - Onboarding: glowing/pulsing reachable tiles, an animated hand with "Tap to walk" at
-  step 0, and a one-time "Reach the oasis before your water runs out" card
+  step 0, and a one-time "Find the oasis before your water runs out" card
   (remembered in localStorage).
 
 ## Code map
@@ -83,7 +96,7 @@ browser APIs).
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number)
+## Redis keys (`d` = day number; all keys start with `s2:`, bump it when rules change)
 
 | Key                  | Type                                         | Meaning                                        |
 | -------------------- | -------------------------------------------- | ---------------------------------------------- |

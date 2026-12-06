@@ -1,5 +1,5 @@
 import { DAY_ONE_UTC } from './puzzle';
-import type { Dir, RunStatus, StepKind, Terrain } from './puzzle';
+import type { Dir, Hint, RunStatus, StepKind, Terrain } from './puzzle';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -23,6 +23,9 @@ export type SplashResponse = {
 export type RunView = {
   pos: number;
   water: number;
+  /** Most water the caravan can carry now (depends on living camels). */
+  maxWater: number;
+  camels: number;
   steps: number;
   status: RunStatus;
   /** Tiles entered, starting at the camp. */
@@ -65,12 +68,14 @@ export type GameResponse = {
   username: string;
   /** Only moderators get a Reset button. */
   isMod: boolean;
-  /** 81 entries. null = hidden by fog. */
+  /** TILE_COUNT entries. null = hidden by fog. */
   tiles: (Terrain | null)[];
   run: RunView;
-  /** 81 entries: players who walked each tile today. Shown through the fog. */
+  /** How close the oasis feels. The guide says it after each step. */
+  hint: Hint;
+  /** TILE_COUNT entries: players who walked each tile today. Shown through the fog. */
   footprints: number[];
-  /** 81 entries: caravans lost on each tile today. */
+  /** TILE_COUNT entries: caravans lost on each tile today. */
   deaths: number[];
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];

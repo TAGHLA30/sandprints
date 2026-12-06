@@ -4,15 +4,19 @@
  * See CLAUDE.md for the design.
  */
 
-export const GRID = 9;
+export const GRID = 15;
 export const TILE_COUNT = GRID * GRID;
-export const START_WATER = 12;
+export const CAMEL_COUNT = 3;
+/** Each camel carries this much water, so max water depends on how many camels live. */
+export const CAMEL_WATER = 8;
+export const maxWater = (camels: number): number => camels * CAMEL_WATER;
+export const START_WATER = maxWater(CAMEL_COUNT);
 export const WELL_GAIN = 4;
 /** UTC midnight of Day #1 (a Sunday). Every following UTC day adds one. */
 export const DAY_ONE_UTC = Date.UTC(2026, 11, 6);
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-export type Terrain = 'sand' | 'dune' | 'well' | 'camp' | 'oasis';
+export type Terrain = 'sand' | 'dune' | 'well' | 'oasis';
 export type Dir = 'up' | 'down' | 'left' | 'right';
 export type RunStatus = 'walking' | 'won' | 'dead';
 
@@ -20,6 +24,7 @@ export type DayMap = {
   day: number;
   /** Row-major, index = row * GRID + col. Row 0 is the top (north). */
   tiles: Terrain[];
+  /** Where the caravan starts. It looks like plain sand on the map. */
   camp: number;
   oasis: number;
   /** Well tile indices, ascending. Well "letter" = position in this array. */
@@ -33,6 +38,8 @@ export type Run = {
   pos: number;
   water: number;
   steps: number;
+  /** Camels still alive. Max water = camels * CAMEL_WATER. */
+  camels: number;
   /** Every tile entered, starting with the camp. Revisits repeat. */
   path: number[];
   /** Wells this player has stepped on, in order of first visit. */
@@ -124,7 +131,10 @@ const randInt = (rng: () => number, maxExclusive: number): number =>
 
 // ---------- map generation ----------
 
-/** Cheapest water cost from `from` to `to`, ignoring wells (they may be dry). */
+/**
+ * Cheapest water cost from `from` to `to`, ignoring wells (they may be dry).
+ * Step costs are 1 or 2, so a bucket queue (Dial's algorithm) is fast and exact.
+ */
 export const cheapestCrossing = (
   tiles: Terrain[],
   from: number,
@@ -132,31 +142,29 @@ export const cheapestCrossing = (
 ): { cost: number; path: number[] } => {
   const dist = new Array<number>(TILE_COUNT).fill(Infinity);
   const prev = new Array<number>(TILE_COUNT).fill(-1);
-  const done = new Array<boolean>(TILE_COUNT).fill(false);
   dist[from] = 0;
-  for (;;) {
-    let u = -1;
-    let best = Infinity;
-    for (let i = 0; i < TILE_COUNT; i++) {
-      const d = dist[i] ?? Infinity;
-      if (!done[i] && d < best) {
-        best = d;
-        u = i;
+  const buckets: number[][] = [[from]];
+  for (let d = 0; d < buckets.length; d++) {
+    for (const u of buckets[d] ?? []) {
+      if (dist[u] !== d) continue; // stale entry
+      if (u === to) {
+        const path: number[] = [];
+        for (let at = to; at !== -1; at = prev[at] ?? -1) path.unshift(at);
+        return { cost: d, path };
       }
-    }
-    if (u === -1 || u === to) break;
-    done[u] = true;
-    for (const n of neighbours(u)) {
-      const alt = best + stepCost(tiles[n] ?? 'sand');
-      if (alt < (dist[n] ?? Infinity)) {
-        dist[n] = alt;
-        prev[n] = u;
+      for (const n of neighbours(u)) {
+        const alt = d + stepCost(tiles[n] ?? 'sand');
+        if (alt < (dist[n] ?? Infinity)) {
+          dist[n] = alt;
+          prev[n] = u;
+          const bucket = buckets[alt] ?? [];
+          bucket.push(n);
+          buckets[alt] = bucket;
+        }
       }
     }
   }
-  const path: number[] = [];
-  for (let at = to; at !== -1; at = prev[at] ?? -1) path.unshift(at);
-  return { cost: dist[to] ?? Infinity, path };
+  return { cost: Infinity, path: [] };
 };
 
 // ---------- difficulty ----------
@@ -164,20 +172,24 @@ export const cheapestCrossing = (
 export type Tier = 'easy' | 'normal' | 'hard';
 
 type TierRules = {
+  /** Straight-line (Manhattan) distance from the start to the oasis. */
+  minDist: number;
+  maxDist: number;
   /** The cheapest crossing that ignores wells must cost between these (inclusive). */
   minCost: number;
   maxCost: number;
   /** Share of tiles that are dunes. */
   dunes: number;
-  /** How far (columns) the oasis may sit from the camp's column. */
-  spread: number;
 };
 
-/** Water margin = START_WATER - maxCost: easy 3+, normal 2+, hard 1+, before any well. */
+/**
+ * Water margin = START_WATER - maxCost before any well: easy 9+, normal 6+, hard 3+.
+ * The margin pays for wandering while the oasis is hidden, and for encounters.
+ */
 export const TIER_RULES: Record<Tier, TierRules> = {
-  easy: { minCost: 8, maxCost: 9, dunes: 0.18, spread: 1 },
-  normal: { minCost: 9, maxCost: 10, dunes: 0.26, spread: 2 },
-  hard: { minCost: 10, maxCost: 11, dunes: 0.32, spread: 3 },
+  easy: { minDist: 12, maxDist: 14, minCost: 12, maxCost: 15, dunes: 0.16 },
+  normal: { minDist: 14, maxDist: 17, minCost: 15, maxCost: 18, dunes: 0.24 },
+  hard: { minDist: 16, maxDist: 20, minCost: 18, maxCost: 21, dunes: 0.3 },
 };
 
 const MONTHS = [
@@ -214,27 +226,22 @@ export const tierForDay = (day: number): Tier => {
   return 'normal';
 };
 
-// ---------- map generation ----------
-
 const buildCandidate = (
   day: number,
   attempt: number,
   rules: TierRules
-): DayMap => {
+): DayMap | null => {
   const rng = mulberry32(hashString(`sandprints:${day}:${attempt}`));
 
-  const campCol = randInt(rng, GRID);
-  const camp = toIndex(GRID - 1, campCol);
-  const oasisCol = Math.max(
-    0,
-    Math.min(
-      GRID - 1,
-      campCol + randInt(rng, rules.spread * 2 + 1) - rules.spread
-    )
-  );
-  // Always at least GRID-1 steps away: straight up needs row 0, a sidestep allows row 1.
-  const oasisRow = oasisCol === campCol ? 0 : randInt(rng, 2);
-  const oasis = toIndex(oasisRow, oasisCol);
+  const camp = randInt(rng, TILE_COUNT);
+  // The oasis is a random tile at the right distance, in any direction.
+  const farEnough: number[] = [];
+  for (let i = 0; i < TILE_COUNT; i++) {
+    const d = manhattan(camp, i);
+    if (d >= rules.minDist && d <= rules.maxDist) farEnough.push(i);
+  }
+  if (farEnough.length === 0) return null;
+  const oasis = farEnough[randInt(rng, farEnough.length)] ?? camp;
 
   // Dunes come in clusters: smooth random noise, then keep the top share.
   const noise = Array.from({ length: TILE_COUNT }, () => rng());
@@ -248,20 +255,19 @@ const buildCandidate = (
     [...smooth].sort((a, b) => b - a)[Math.floor(TILE_COUNT * rules.dunes)] ??
     1;
   const tiles: Terrain[] = smooth.map((v) => (v > threshold ? 'dune' : 'sand'));
-  tiles[camp] = 'camp';
+  tiles[camp] = 'sand';
   tiles[oasis] = 'oasis';
 
-  // Wells: 5 or 6, never on/next to the camp or the oasis.
-  const wellCount = 5 + randInt(rng, 2);
+  // Wells: 9 or 10, never near the start or the oasis. Only wells glow from afar.
+  const wellCount = 9 + randInt(rng, 2);
   const wells: number[] = [];
   while (wells.length < wellCount) {
     const i = randInt(rng, TILE_COUNT);
     if (
-      tiles[i] === 'camp' ||
       tiles[i] === 'oasis' ||
       tiles[i] === 'well' ||
-      manhattan(i, camp) < 2 ||
-      manhattan(i, oasis) < 2
+      manhattan(i, camp) < 3 ||
+      manhattan(i, oasis) < 3
     ) {
       continue;
     }
@@ -270,7 +276,7 @@ const buildCandidate = (
   }
   wells.sort((a, b) => a - b);
   const dryChance = wells.map(
-    () => Math.round((0.2 + rng() * 0.6) * 100) / 100
+    () => Math.round((0.2 + rng() * 0.4) * 100) / 100
   );
 
   return { day, tiles, camp, oasis, wells, dryChance };
@@ -288,20 +294,22 @@ export const generateMap = (day: number): DayMap => {
   if (cached) return cached;
   const rules = TIER_RULES[tierForDay(day)];
   let found: DayMap | null = null;
-  for (let attempt = 0; attempt < 4000 && !found; attempt++) {
+  for (let attempt = 0; attempt < 6000 && !found; attempt++) {
     const map = buildCandidate(day, attempt, rules);
+    if (!map) continue;
     const { cost, path } = cheapestCrossing(map.tiles, map.camp, map.oasis);
     if (
       cost >= rules.minCost &&
       cost <= rules.maxCost &&
-      wellsNearRoute(map, path) >= 2
+      wellsNearRoute(map, path) >= 3
     ) {
       found = map;
     }
   }
   if (!found) {
     // Practically unreachable: flatten dunes on the cheapest route until it fits.
-    found = buildCandidate(day, 0, rules);
+    found = buildCandidate(day, 0, rules) ?? buildCandidate(day, 1, rules);
+    if (!found) throw new Error('Could not build a map');
     for (;;) {
       const { cost, path } = cheapestCrossing(
         found.tiles,
@@ -339,6 +347,7 @@ export const newRun = (map: DayMap): Run => ({
   pos: map.camp,
   water: START_WATER,
   steps: 0,
+  camels: CAMEL_COUNT,
   path: [map.camp],
   wellsVisited: [],
   dryWells: [],
@@ -381,7 +390,7 @@ export const applyMove = (
         moved.dryWells.push(next);
         event = 'well-dry';
       } else {
-        moved.water += WELL_GAIN;
+        moved.water = Math.min(maxWater(moved.camels), moved.water + WELL_GAIN);
         event = 'well-water';
       }
     }
@@ -399,15 +408,50 @@ export const applyMove = (
   return { ok: true, run: moved, event };
 };
 
-/** Tiles the player can see: visited, next to the camel, plus camp and oasis. */
-export const visibleTiles = (map: DayMap, run: Run): number[] => {
-  const seen = new Set<number>([
-    ...run.path,
-    ...neighbours(run.pos),
-    map.camp,
-    map.oasis,
-  ]);
+/** The eight tiles around a tile, plus the tile itself, kept inside the grid. */
+export const surround = (i: number): number[] => {
+  const out: number[] = [];
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const r = rowOf(i) + dr;
+      const c = colOf(i) + dc;
+      if (r >= 0 && r < GRID && c >= 0 && c < GRID) out.push(toIndex(r, c));
+    }
+  }
+  return out;
+};
+
+/**
+ * Tiles the player has seen: everything within one tile of where the caravan has been.
+ * The oasis only shows up once the caravan is next to it.
+ */
+export const visibleTiles = (_map: DayMap, run: Run): number[] => {
+  const seen = new Set<number>();
+  for (const tile of run.path) {
+    for (const t of surround(tile)) seen.add(t);
+  }
   return [...seen].sort((a, b) => a - b);
+};
+
+// ---------- the guide's hints ----------
+
+/** How close the oasis is, from the guide's senses. Based on straight-line distance. */
+export type Hint = 'far' | 'near' | 'close';
+
+export const HINT_NEAR_DIST = 9;
+export const HINT_CLOSE_DIST = 4;
+
+export const HINT_TEXT: Record<Hint, string> = {
+  far: 'The air is dry and burning...',
+  near: 'I smell humidity...',
+  close: 'I hear birds!',
+};
+
+export const hintFor = (map: DayMap, pos: number): Hint => {
+  const d = manhattan(pos, map.oasis);
+  if (d <= HINT_CLOSE_DIST) return 'close';
+  if (d <= HINT_NEAR_DIST) return 'near';
+  return 'far';
 };
 
 /** Well letter for display: wells[0] = "A", wells[1] = "B", ... */

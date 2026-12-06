@@ -11,6 +11,8 @@ import {
   TILE_COUNT,
   finishOps,
   generateMap,
+  hintFor,
+  maxWater,
   pathKinds,
   resultLine,
   routeSignature,
@@ -21,17 +23,20 @@ import type { DayMap, Run, RunStatus } from '../../shared/puzzle';
 
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
+/** Bump the prefix when the rules change so old data cannot mix with new runs. */
+const V = 's2';
+
 const key = {
-  run: (day: number, userId: string) => `d:${day}:run:${userId}`,
-  steps: (day: number) => `d:${day}:steps`,
-  deaths: (day: number) => `d:${day}:deaths`,
-  wells: (day: number) => `d:${day}:wells`,
-  routes: (day: number) => `d:${day}:routes`,
-  stats: (day: number) => `d:${day}:stats`,
-  done: (day: number) => `d:${day}:done`,
-  commented: (day: number) => `d:${day}:commented`,
-  postDay: (postId: string) => `post:${postId}:day`,
-  posted: (day: number) => `d:${day}:posted`,
+  run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
+  steps: (day: number) => `${V}:d:${day}:steps`,
+  deaths: (day: number) => `${V}:d:${day}:deaths`,
+  wells: (day: number) => `${V}:d:${day}:wells`,
+  routes: (day: number) => `${V}:d:${day}:routes`,
+  stats: (day: number) => `${V}:d:${day}:stats`,
+  done: (day: number) => `${V}:d:${day}:done`,
+  commented: (day: number) => `${V}:d:${day}:commented`,
+  postDay: (postId: string) => `${V}:post:${postId}:day`,
+  posted: (day: number) => `${V}:d:${day}:posted`,
 };
 
 // ---------- which day does this post play? ----------
@@ -71,11 +76,22 @@ const parseRun = (raw: string | undefined): Run | null => {
   try {
     const v: unknown = JSON.parse(raw);
     if (typeof v !== 'object' || v === null) return null;
-    const { day, pos, water, steps, path, wellsVisited, dryWells, status } = {
+    const {
+      day,
+      pos,
+      water,
+      steps,
+      camels,
+      path,
+      wellsVisited,
+      dryWells,
+      status,
+    } = {
       day: Reflect.get(v, 'day'),
       pos: Reflect.get(v, 'pos'),
       water: Reflect.get(v, 'water'),
       steps: Reflect.get(v, 'steps'),
+      camels: Reflect.get(v, 'camels'),
       path: Reflect.get(v, 'path'),
       wellsVisited: Reflect.get(v, 'wellsVisited'),
       dryWells: Reflect.get(v, 'dryWells'),
@@ -86,12 +102,23 @@ const parseRun = (raw: string | undefined): Run | null => {
       typeof pos === 'number' &&
       typeof water === 'number' &&
       typeof steps === 'number' &&
+      typeof camels === 'number' &&
       isNumberArray(path) &&
       isNumberArray(wellsVisited) &&
       isNumberArray(dryWells) &&
       isStatus(status)
     ) {
-      return { day, pos, water, steps, path, wellsVisited, dryWells, status };
+      return {
+        day,
+        pos,
+        water,
+        steps,
+        camels,
+        path,
+        wellsVisited,
+        dryWells,
+        status,
+      };
     }
   } catch {
     // fall through
@@ -256,6 +283,8 @@ export const buildGame = async (
   const runView: RunView = {
     pos: run.pos,
     water: run.water,
+    maxWater: maxWater(run.camels),
+    camels: run.camels,
     steps: run.steps,
     status: run.status,
     path: run.path,
@@ -269,6 +298,7 @@ export const buildGame = async (
     isMod: mod,
     tiles: map.tiles.map((t, i) => (visible.has(i) ? t : null)),
     run: runView,
+    hint: hintFor(map, run.pos),
     footprints: toCounts(steps),
     deaths: toCounts(deaths),
     wells,

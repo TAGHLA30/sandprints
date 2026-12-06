@@ -6,6 +6,8 @@ import type { PointerEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GameResponse } from '../shared/api';
 import {
+  GRID,
+  HINT_TEXT,
   colOf,
   dirBetween,
   formatDay,
@@ -30,6 +32,9 @@ import {
 } from './art';
 import { Backdrop } from './backdrop';
 import { Board } from './board';
+import { cameraFor, screenPercent } from './camera';
+import type { BoardView, Camera } from './camera';
+import { useBoardView } from './hooks/useBoardView';
 import { useGame } from './hooks/useGame';
 
 const SWIPE_PX = 24;
@@ -96,11 +101,8 @@ const Chunky = ({ tone, big, disabled, onClick, children }: ChunkyProps) => (
 
 const TopBar = ({ game }: { game: GameResponse }) => {
   const { run } = game;
-  const pct = Math.max(
-    4,
-    Math.min(100, (run.water / Math.max(12, run.water)) * 100)
-  );
-  const low = run.water <= 3;
+  const pct = Math.max(4, Math.min(100, (run.water / run.maxWater) * 100));
+  const low = run.water <= 5;
   return (
     <header
       className="relative z-10 mx-auto w-full max-w-[640px] px-3 pb-2 pt-3"
@@ -383,18 +385,23 @@ const EndSheet = ({
 
 // ---------- onboarding ----------
 
-/** The tile we point at: the open neighbour that is closest to the oasis. */
+/**
+ * The tile we point at: a free neighbour above or below the caravan (the camels wait
+ * on one side of the start), the one that leads towards the middle of the map.
+ */
 const hintTile = (game: GameResponse): number | null => {
-  const oasis = game.tiles.findIndex((t) => t === 'oasis');
-  if (oasis < 0) return null;
+  const mid = Math.floor(GRID / 2);
+  const pos = game.run.pos;
+  const candidates = neighbours(pos).filter(
+    (i) => game.tiles[i] && colOf(i) === colOf(pos)
+  );
+  const pool = candidates.length > 0 ? candidates : neighbours(pos);
   let best: number | null = null;
   let bestScore = Infinity;
-  for (const i of neighbours(game.run.pos)) {
+  for (const i of pool) {
     const terrain = game.tiles[i];
     if (!terrain) continue;
-    const dist =
-      Math.abs(rowOf(i) - rowOf(oasis)) + Math.abs(colOf(i) - colOf(oasis));
-    const score = dist * 10 + stepCost(terrain);
+    const score = Math.abs(rowOf(i) - mid) * 10 + stepCost(terrain);
     if (score < bestScore) {
       bestScore = score;
       best = i;
@@ -403,21 +410,35 @@ const hintTile = (game: GameResponse): number | null => {
   return best;
 };
 
-const Hint = ({ tile }: { tile: number }) => {
-  const x = ((colOf(tile) + 0.5) / 9) * 100;
-  const y = ((rowOf(tile) + 0.5) / 9) * 100;
+const Hint = ({
+  tile,
+  cam,
+  view,
+}: {
+  tile: number;
+  cam: Camera;
+  view: BoardView;
+}) => {
+  const { x, y } = screenPercent(tile, cam, view);
+  const tileW = 100 / view.cols;
+  const tileH = 100 / view.rows;
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
       <div
         className="tap-ripple absolute rounded-full border-4 border-white/90"
-        style={{ left: `${x}%`, top: `${y}%`, width: '9%', aspectRatio: '1' }}
+        style={{
+          left: `${x}%`,
+          top: `${y}%`,
+          width: `${tileW}%`,
+          aspectRatio: '1',
+        }}
       />
       <div
         className="hand-tap absolute"
         style={{
           left: `${x}%`,
           top: `${y}%`,
-          width: '14%',
+          width: `${tileW * 1.7}%`,
           transform: 'translate(-43%, -6%)',
         }}
       >
@@ -426,8 +447,8 @@ const Hint = ({ tile }: { tile: number }) => {
       <div
         className="absolute -translate-x-1/2 whitespace-nowrap rounded-full bg-[#fff1cf] px-4 py-1.5 text-base font-extrabold text-[#5a2d12] shadow-lg"
         style={{
-          left: `${Math.min(76, Math.max(24, x - 8))}%`,
-          top: `${y - 20}%`,
+          left: `${Math.min(76, Math.max(24, x - 6))}%`,
+          top: `${y - tileH * 2.6}%`,
         }}
       >
         Tap to walk
@@ -436,11 +457,37 @@ const Hint = ({ tile }: { tile: number }) => {
   );
 };
 
+/** What the guide senses, as a small speech bubble above the guide after each step. */
+const GuideBubble = ({
+  game,
+  cam,
+  view,
+}: {
+  game: GameResponse;
+  cam: Camera;
+  view: BoardView;
+}) => {
+  const { x, y } = screenPercent(game.run.pos, cam, view);
+  return (
+    <div
+      key={game.run.steps}
+      className="guide-bubble pointer-events-none absolute z-30 w-max max-w-[80%] rounded-2xl bg-[#fff1cf] px-3 py-1.5 text-center text-[15px] font-extrabold leading-tight text-[#5a2d12] shadow-xl"
+      style={{
+        left: `${Math.min(78, Math.max(22, x))}%`,
+        top: `${y - (100 / view.rows) * 0.6}%`,
+      }}
+    >
+      {HINT_TEXT[game.hint]}
+      <span className="absolute left-1/2 top-full -mt-1.5 h-3 w-3 -translate-x-1/2 rotate-45 bg-[#fff1cf]" />
+    </div>
+  );
+};
+
 const IntroCard = () => (
-  <div className="pointer-events-none absolute inset-x-[6%] top-[30%] z-20 flex items-center gap-3 rounded-2xl border-2 border-[#f2c36b]/70 bg-[#0b1230]/90 px-3 py-3 text-[#fff1cf] shadow-2xl">
+  <div className="pointer-events-none absolute inset-x-[6%] top-[14%] z-20 flex items-center gap-3 rounded-2xl border-2 border-[#f2c36b]/70 bg-[#0b1230]/90 px-3 py-3 text-[#fff1cf] shadow-2xl">
     <OasisIcon size={50} className="shrink-0" />
     <p className="text-base font-extrabold leading-snug">
-      Reach the oasis before your water runs out
+      Find the oasis before your water runs out
     </p>
     <WaterSkinIcon size={44} className="shrink-0" />
   </div>
@@ -450,6 +497,7 @@ const IntroCard = () => (
 
 export const App = () => {
   const { game, error, busy, note, move, reset, post, join } = useGame();
+  const { ref: mainRef, view } = useBoardView();
   const swiped = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   const [introSeen] = useState(readSeen);
@@ -493,6 +541,8 @@ export const App = () => {
   const walking = game.run.status === 'walking';
   const atStart = walking && game.run.steps === 0;
   const hint = atStart ? hintTile(game) : null;
+  const showIntro = atStart && !introSeen;
+  const cam = view ? cameraFor(game.run.pos, view) : null;
   const showSheet = !walking && sheetOpen;
 
   const pick = (index: number) => {
@@ -550,32 +600,40 @@ export const App = () => {
       <Backdrop />
       <TopBar game={game} />
       <main
+        ref={mainRef}
         className="relative z-10 flex min-h-0 items-center justify-center px-1.5"
-        style={{ containerType: 'size', gridArea: 'm' }}
+        style={{ gridArea: 'm' }}
       >
-        <div
-          className="relative"
-          style={{
-            width: 'min(100cqw, 100cqh)',
-            aspectRatio: '1',
-            filter: 'drop-shadow(0 10px 22px rgba(0,0,0,0.55))',
-          }}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-        >
-          <Board game={game} onPick={pick} />
-          {hint !== null && <Hint tile={hint} />}
-          {atStart && !introSeen && <IntroCard />}
-          {note && (
-            <div
-              key={note.id}
-              className="note-pop pointer-events-none absolute left-1/2 top-[40%] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#fff1cf] px-4 py-2 text-lg font-extrabold text-[#5a2d12] shadow-xl"
-            >
-              <DropIcon size={24} />
-              {note.text}
+        {view && cam && (
+          <div
+            className="relative"
+            style={{
+              width: view.cols * view.px,
+              height: view.rows * view.px,
+              filter: 'drop-shadow(0 10px 22px rgba(0,0,0,0.55))',
+            }}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
+          >
+            <div className="absolute inset-0 overflow-hidden rounded-[22px]">
+              <Board game={game} view={view} onPick={pick} />
             </div>
-          )}
-        </div>
+            {hint !== null && <Hint tile={hint} cam={cam} view={view} />}
+            {showIntro && <IntroCard />}
+            {walking && !atStart && (
+              <GuideBubble game={game} cam={cam} view={view} />
+            )}
+            {note && (
+              <div
+                key={note.id}
+                className="note-pop pointer-events-none absolute left-1/2 top-[22%] z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#fff1cf] px-4 py-2 text-lg font-extrabold text-[#5a2d12] shadow-xl"
+              >
+                <DropIcon size={24} />
+                {note.text}
+              </div>
+            )}
+          </div>
+        )}
       </main>
       <Footer
         game={game}

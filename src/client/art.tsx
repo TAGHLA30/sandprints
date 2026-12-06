@@ -2,6 +2,7 @@
  * Sandprints art kit. Every picture in the game is an original SVG drawn here.
  * Style: warm flat illustration. Board tiles are drawn in a 100×100 box.
  */
+import { memo } from 'react';
 import { hashString, mulberry32 } from '../shared/puzzle';
 
 type IconProps = { size?: number; className?: string };
@@ -400,87 +401,6 @@ export const WellArt = ({ dry }: { dry: boolean }) => (
   </g>
 );
 
-/** The camp: a small stone tower and arched wall in the Chinguetti style. */
-export const CampArt = () => (
-  <g>
-    <ellipse cx="52" cy="86" rx="40" ry="7" fill="#7a3a1c" opacity="0.28" />
-    {/* plaster wall with arched doors */}
-    <rect
-      x="9"
-      y="56"
-      width="52"
-      height="30"
-      rx="3"
-      fill="#e8b765"
-      stroke="#a8702f"
-      strokeWidth="1.6"
-    />
-    <path d="M17,86 L17,72 a6,7 0 0 1 12,0 L29,86 Z" fill="#4a2a1a" />
-    <path d="M37,86 L37,72 a6,7 0 0 1 12,0 L49,86 Z" fill="#4a2a1a" />
-    <rect
-      x="9"
-      y="52"
-      width="52"
-      height="6"
-      rx="2"
-      fill="#f1c97c"
-      stroke="#a8702f"
-      strokeWidth="1.4"
-    />
-    {/* stone tower */}
-    <clipPath id="towerClip">
-      <path d="M60,16 L88,16 L92,86 L58,86 Z" />
-    </clipPath>
-    <path d="M60,16 L88,16 L92,86 L58,86 Z" fill="#c98a4f" />
-    <g clipPath="url(#towerClip)">
-      {Array.from({ length: 13 }, (_, i) => (
-        <rect
-          key={i}
-          x="55"
-          y={16 + i * 5.4}
-          width="42"
-          height="4.6"
-          fill={i % 3 === 0 ? '#b3743f' : i % 3 === 1 ? '#d99a5c' : '#c2814a'}
-        />
-      ))}
-      <path
-        d="M60,16 L88,16 L92,86 L84,86 L82,16 Z"
-        fill="#7a3a1c"
-        opacity="0.18"
-      />
-    </g>
-    <path
-      d="M60,16 L88,16 L92,86 L58,86 Z"
-      fill="none"
-      stroke="#7a4a2a"
-      strokeWidth="1.8"
-      strokeLinejoin="round"
-    />
-    <rect
-      x="59"
-      y="8"
-      width="9"
-      height="9"
-      rx="1.5"
-      fill="#d99a5c"
-      stroke="#7a4a2a"
-      strokeWidth="1.4"
-    />
-    <rect
-      x="80"
-      y="8"
-      width="9"
-      height="9"
-      rx="1.5"
-      fill="#d99a5c"
-      stroke="#7a4a2a"
-      strokeWidth="1.4"
-    />
-    <rect x="72" y="34" width="4.5" height="8" rx="1.5" fill="#3b2418" />
-    <rect x="70" y="64" width="10" height="20" rx="1.5" fill="#6a3b22" />
-  </g>
-);
-
 const palmLeaves = (cx: number, cy: number, s: number, key: string) => (
   <g key={key} transform={`translate(${cx},${cy}) scale(${s})`}>
     {Array.from({ length: 8 }, (_, i) => (
@@ -577,60 +497,60 @@ export const HoofMarks = ({ seed }: { seed: number }) => {
 
 // ---------- fog: a night sky with golden stars ----------
 
-export const NightFog = ({
-  width,
-  height,
-}: {
-  width: number;
-  height: number;
-}) => {
-  const r = mulberry32(hashString('fog-stars'));
-  const stars = Array.from({ length: 150 }, (_, i) => ({
-    x: r() * width,
-    y: r() * height,
-    s: 0.8 + r() * r() * 3.6,
-    big: i % 9 === 0,
-    twinkle: i % 3 === 0,
-    d: r() * 4,
-  }));
-  return (
-    <g>
-      <rect width={width} height={height} rx="26" fill="url(#fogSky)" />
-      <g stroke="#f7d27a" strokeOpacity="0.16" strokeWidth="1.6">
-        {Array.from({ length: Math.round(width / 100) - 1 }, (_, i) => (
-          <line
-            key={`v${i}`}
-            x1={(i + 1) * 100}
-            y1="0"
-            x2={(i + 1) * 100}
-            y2={height}
-          />
-        ))}
-        {Array.from({ length: Math.round(height / 100) - 1 }, (_, i) => (
-          <line
-            key={`h${i}`}
-            x1="0"
-            y1={(i + 1) * 100}
-            x2={width}
-            y2={(i + 1) * 100}
-          />
+export const NightFog = memo(
+  ({ width, height }: { width: number; height: number }) => {
+    const r = mulberry32(hashString('fog-stars'));
+    const stars = Array.from(
+      { length: Math.round((width * height) / 4200) },
+      (_, i) => ({
+        x: r() * width,
+        y: r() * height,
+        s: 0.8 + r() * r() * 3.6,
+        big: i % 11 === 0,
+        twinkle: i % 7 === 0,
+        d: r() * 4,
+      })
+    );
+    return (
+      <g>
+        <rect width={width} height={height} rx="26" fill="url(#fogSky)" />
+        <g stroke="#f7d27a" strokeOpacity="0.16" strokeWidth="1.6">
+          {Array.from({ length: Math.round(width / 100) - 1 }, (_, i) => (
+            <line
+              key={`v${i}`}
+              x1={(i + 1) * 100}
+              y1="0"
+              x2={(i + 1) * 100}
+              y2={height}
+            />
+          ))}
+          {Array.from({ length: Math.round(height / 100) - 1 }, (_, i) => (
+            <line
+              key={`h${i}`}
+              x1="0"
+              y1={(i + 1) * 100}
+              x2={width}
+              y2={(i + 1) * 100}
+            />
+          ))}
+        </g>
+        {stars.map((s, i) => (
+          <g
+            key={i}
+            className={s.twinkle ? 'twinkle' : undefined}
+            style={{ animationDelay: `${s.d}s` }}
+          >
+            {s.big && (
+              <circle cx={s.x} cy={s.y} r={s.s * 4.2} fill="url(#starGlow)" />
+            )}
+            <circle cx={s.x} cy={s.y} r={s.s} fill="#f7d27a" />
+          </g>
         ))}
       </g>
-      {stars.map((s, i) => (
-        <g
-          key={i}
-          className={s.twinkle ? 'twinkle' : undefined}
-          style={{ animationDelay: `${s.d}s` }}
-        >
-          {s.big && (
-            <circle cx={s.x} cy={s.y} r={s.s * 4.2} fill="url(#starGlow)" />
-          )}
-          <circle cx={s.x} cy={s.y} r={s.s} fill="#f7d27a" />
-        </g>
-      ))}
-    </g>
-  );
-};
+    );
+  }
+);
+NightFog.displayName = 'NightFog';
 
 // ---------- the caravan on the board (top-down, facing up, origin at the centre) ----------
 
