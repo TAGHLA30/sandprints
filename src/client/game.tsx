@@ -1,6 +1,6 @@
 import './index.css';
 
-import { showToast } from '@devvit/web/client';
+import { navigateTo, showToast } from '@devvit/web/client';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import type { PointerEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -325,9 +325,8 @@ type EndSheetProps = {
   busy: boolean;
   onPost: () => void;
   onCopy: () => void;
-  onJoin: () => void;
   onSign: (kind: SignKind) => void;
-  joined: boolean;
+  onOpenCommunity: () => void;
   onReset: () => void;
   onClose: () => void;
 };
@@ -337,9 +336,8 @@ const EndSheet = ({
   busy,
   onPost,
   onCopy,
-  onJoin,
   onSign,
-  joined,
+  onOpenCommunity,
   onReset,
   onClose,
 }: EndSheetProps) => {
@@ -385,6 +383,13 @@ const EndSheet = ({
           <ChevronIcon size={26} />
         </button>
       </div>
+
+      {result?.closeCall != null && (
+        <p className="rounded-xl bg-[#e0662b]/25 px-3 py-2 text-center text-base font-extrabold text-[#ffd9a0]">
+          So close! The oasis was only {result.closeCall}{' '}
+          {result.closeCall === 1 ? 'step' : 'steps'} away
+        </p>
+      )}
 
       {result && <PathSquares steps={result.steps} />}
 
@@ -454,16 +459,10 @@ const EndSheet = ({
             Join the community
           </p>
           <p className="text-sm font-semibold text-[#f2c36b]">
-            r/{game.subreddit}: a new desert every day
+            r/{game.subreddit}: a new desert every day. Tap Join on the page.
           </p>
-          <Chunky tone="orange" disabled={joined} onClick={onJoin}>
-            {joined ? (
-              <>
-                <CheckIcon size={26} /> Joined
-              </>
-            ) : (
-              `Join r/${game.subreddit}`
-            )}
+          <Chunky tone="orange" onClick={onOpenCommunity}>
+            Open r/{game.subreddit}
           </Chunky>
         </div>
       )}
@@ -744,24 +743,13 @@ const EncounterCard = ({
 // ---------- app ----------
 
 export const App = () => {
-  const {
-    game,
-    error,
-    busy,
-    note,
-    move,
-    choose,
-    reset,
-    post,
-    leaveSign,
-    join,
-  } = useGame();
+  const { game, error, busy, note, move, choose, reset, post, leaveSign } =
+    useGame();
   const { ref: mainRef, view } = useBoardView();
   const swiped = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
   const [introSeen] = useState(readSeen);
   const [sheetOpen, setSheetOpen] = useState(true);
-  const [joined, setJoined] = useState(false);
   const steps = game?.run.steps ?? 0;
   const blocked = Boolean(game?.run.pending);
 
@@ -849,8 +837,11 @@ export const App = () => {
     }
   };
 
-  const joinNow = async () => {
-    if (await join()) setJoined(true);
+  // Reddit's own Join button is on the subreddit page, so we just open it.
+  const openCommunity = () => {
+    if (game.subreddit) {
+      navigateTo(`https://www.reddit.com/r/${game.subreddit}`);
+    }
   };
 
   return (
@@ -924,9 +915,8 @@ export const App = () => {
           busy={busy}
           onPost={() => void post()}
           onCopy={() => void copy()}
-          onJoin={() => void joinNow()}
           onSign={(kind) => void leaveSign(kind)}
-          joined={joined}
+          onOpenCommunity={openCommunity}
           onReset={() => {
             setSheetOpen(true);
             void reset();

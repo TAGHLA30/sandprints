@@ -20,7 +20,7 @@ community encounter stats and travelers' signs (done)**.
   desktop). No minimap. You see the terrain within 1 tile (8 neighbours) of every tile you
   have walked, and you remember it. The rest is a night-sky fog with golden stars and a
   faint grid. **Only wells glow from far away in the fog** (a small glowing palm and
-  well). The oasis shows up only when you are 1 tile away.
+  well). The oasis shows up only when you are 2 tiles away.
 - **Hot/cold hints** (`hintFor`, `HINT_TEXT` in `src/shared/puzzle.ts`): after each step
   the guide says it in a speech bubble, by straight-line distance to the oasis: far (>9)
   "The air is dry and burning...", near (5-9) "I smell humidity...", close (<=4) "I hear
@@ -61,12 +61,21 @@ community encounter stats and travelers' signs (done)**.
   death. **Reaching the oasis is a win even when water hits 0.** Water 0 anywhere else
   means the caravan dies.
 - Score = water left, then fewer steps. Each player gets one attempt per day.
-- Difficulty by day (`tierForDay`, `TIER_RULES`). The cheapest crossing that ignores wells
-  costs: easy 12-15 (margin 9+ of 24 water), normal 15-18 (margin 6+), hard 18-21
-  (margin 3+). The margin pays for wandering and encounters. **Day #1 and every Monday are
-  easy**; Friday and Saturday are hard. Each map has 9-10 wells, at least 3 within 3 tiles
-  of the cheapest route. The start-to-oasis distance is 12-20 depending on the tier, in a
-  random direction. Tests check 2 years of days.
+- **Difficulty by day** (`tierForDay`, `TIER_RULES`, `rulesForDay`). **Day #1 and every
+  Monday are easy**; Friday and Saturday are hard; the other days are normal. A margin of
+  spare water on paper is not enough: with a hidden oasis a player wanders, so the tiers
+  were tuned with simulated players (`src/shared/bots.sim.ts`, checked by
+  `difficulty.test.ts`). The start-to-oasis distance, in a random direction:
+  easy 6-8 tiles (oasis at least 2 from every edge), normal 9-11, hard 11-13. Win rates of
+  the simulated players (clever / careless): easy about 93-99% / 57%, normal 71-79% / 33%,
+  hard 63-65% / 23%. **Day #1 is the tutorial**: 6-7 tiles, at least 3 from the edges (clever
+  players win 100%, careless about 60%). The cheapest crossing that ignores wells costs at
+  most 11 / 13 / 16 of the 24 water. Each map has 9-10 wells, at least 3 within 3 tiles of
+  the cheapest route. Tests check 2 years of days. Do not make days harder without running
+  `npm run test:unit` (the difficulty tests fail if the win rates drop).
+- **Oasis sight:** the oasis appears when the caravan has been within 2 tiles of it
+  (`OASIS_SIGHT`), and stays on the map. If a caravan dies 1 or 2 steps from the oasis, the
+  end sheet says "So close! The oasis was only X steps away" (`closeCallSteps`).
 
 ## Community hook (the most important part)
 
@@ -105,12 +114,13 @@ community encounter stats and travelers' signs (done)**.
 - **End sheet** (a bottom sheet over the board, can be collapsed): result, the path as
   colored squares (sand, dune, well, dry well, oasis), "Only X% of players took your
   path", a big green "Post my journey" button (one tap posts the comment as the user),
-  a blue "Copy my result" button and a "Join the community" card with a one-tap join.
+  a blue "Copy my result" button and a "Join the community" card whose orange button opens
+  the subreddit page (`navigateTo`), where the player uses Reddit's own Join button.
 - **Comment text** (`shareText`, built on the server): the score is open, the path
   squares and the route % are hidden behind Reddit spoilers (`>!...!<`):
   `🐪 Sandprints · Day #12 (Dec 17)` / `💧5 left · 14 steps` / `>!🟨🟨🟧🟦🟩!<`.
   Squares: 🟨 sand, 🟧 dune, 🟦 well, 🟫 dry well, 🟩 oasis.
-- Buttons are big, thick and colorful (green = post, blue = copy, orange = join).
+- Buttons are big, thick and colorful (green = post, blue = copy, orange = open the community).
 - Moderators see a "Reset my day" button for testing. The server checks mod status.
 - Style: one warm flat illustration style, original SVG only (no emojis in the UI;
   the shareable result text may still use emojis). Palette: night `#0f1a3a`, sand
@@ -131,12 +141,14 @@ community encounter stats and travelers' signs (done)**.
 - `src/shared/puzzle.ts`: pure rules, including the seeded PRNG, `generateMap`,
   `applyMove`, `visibleTiles`, `isWellDryFor`, `routeSignature` and `resultLine`.
   The tests are in `puzzle.test.ts` (`npm run test:unit`).
+- `src/shared/bots.sim.ts` + `difficulty.test.ts`: simulated players that measure how hard
+  each kind of day really is.
 - `src/shared/api.ts`: request and response types shared by client and server.
-- `src/server/routes/api.ts`: all `/api/*` routes (`/game`, `/move`, `/choose`, `/sign`, `/reset`, `/comment`, `/join`, `/splash`). The server is authoritative:
+- `src/server/routes/api.ts`: all `/api/*` routes (`/game`, `/move`, `/choose`, `/sign`, `/reset`, `/comment`, `/splash`). The server is authoritative:
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number; all keys start with `s6:`, bump it when rules change)
+## Redis keys (`d` = day number; all keys start with `s7:`, bump it when rules change)
 
 | Key                  | Type                                                                                      | Meaning                                        |
 | -------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -151,6 +163,15 @@ community encounter stats and travelers' signs (done)**.
 | `d:{d}:signed`       | hash userId → kind                                                                        | one sign per player                            |
 | `d:{d}:commented`    | hash userId → 1                                                                           | at most one result comment per player          |
 | `post:{postId}:day`  | string                                                                                    | which day a post plays                         |
+
+## Permissions and privacy
+
+The game asks the player's browser for nothing. The client only calls its own relative
+`/api/...` routes (no outside domains, no local addresses, no sockets); the one device
+feature is "Copy my result", which writes to the clipboard when the player taps it. The app
+needs only one Reddit permission: posting the result comment as the user (`SUBMIT_COMMENT`).
+A Firefox popup saying "www.reddit.com wants to access other apps and services on this
+device" comes from Reddit's own page and the playtest tools, not from the game.
 
 ## Workflow
 

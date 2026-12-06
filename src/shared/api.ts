@@ -88,6 +88,8 @@ export type ResultView = {
   steps: StepKind[];
   /** The comment text (spoilered path), also used by the Copy button. */
   share: string;
+  /** Died this many steps from the oasis (1 or 2): "So close!". Otherwise null. */
+  closeCall: number | null;
 };
 
 /** A traveler's sign the player can see on the map. */
@@ -129,7 +131,7 @@ export type GameResponse = {
   mySign: SignKind | null;
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
-  /** The subreddit this post lives in (for the join prompt). */
+  /** The subreddit this post lives in (for the community card). */
   subreddit: string;
   community: Community;
   /** Present once the run is over. */
@@ -161,11 +163,6 @@ export type ResetResponse = {
 export type CommentResponse = {
   type: 'comment';
   commented: true;
-};
-
-export type JoinResponse = {
-  type: 'join';
-  joined: true;
 };
 
 export type SignRequest = { sign: SignKind };

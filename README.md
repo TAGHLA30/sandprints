@@ -12,7 +12,7 @@ the players who come after.
 - Tap a glowing tile next to the caravan to walk (swipe and arrow keys work too). The camera
   follows the caravan. There is no map: you only see the tiles near where you have walked.
 - You start with 24 water (each camel carries 8). Sand costs 1, dunes cost 2.
-- The oasis is hidden until you are 1 tile away. Your guide gives hints: "The air is dry and
+- The oasis is hidden until you are 2 tiles away. Your guide gives hints: "The air is dry and
   burning..." (far), "I smell humidity..." (closer), "I hear birds!" (very close).
 - Only wells glow from far away. A well gives +4 water, but some are dry, and you only learn
   that when you step on it: detour to a well or go straight?

@@ -257,20 +257,6 @@ export const useGame = () => {
     }
   }, []);
 
-  /** One tap to join the subreddit. Returns true when it worked. */
-  const join = useCallback(async (): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/join', { method: 'POST' });
-      if (!res.ok) throw new Error(await errorText(res));
-      showToast('Welcome to the community!');
-      return true;
-    } catch (err) {
-      console.error('Join failed', err);
-      showToast(err instanceof Error ? err.message : 'Could not join');
-      return false;
-    }
-  }, []);
-
   return {
     game,
     error,
@@ -281,6 +267,5 @@ export const useGame = () => {
     reset,
     post,
     leaveSign,
-    join,
   } as const;
 };

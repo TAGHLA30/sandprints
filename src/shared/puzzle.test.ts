@@ -24,6 +24,7 @@ import {
   signField,
   signTile,
   bearingDegrees,
+  closeCallSteps,
   applyMove,
   avoidCostLimit,
   compass8,
@@ -134,7 +135,7 @@ describe('generateMap', () => {
 });
 
 describe('difficulty', () => {
-  it('Day #1 and every Monday are easy with a margin of 9+ water', () => {
+  it('Day #1 and every Monday are easy with a margin of 13+ water', () => {
     assert.equal(tierForDay(1), 'easy');
     let mondays = 0;
     for (let day = 2; day <= 400; day++) {
@@ -143,7 +144,7 @@ describe('difficulty', () => {
       assert.equal(tierForDay(day), 'easy');
       const m = generateMap(day);
       const { cost } = cheapestCrossing(m.tiles, m.camp, m.oasis);
-      assert.ok(START_WATER - cost >= 9, `monday ${day} margin`);
+      assert.ok(START_WATER - cost >= 13, `monday ${day} margin`);
     }
     assert.ok(mondays > 50);
     const day1 = generateMap(1);
@@ -153,7 +154,7 @@ describe('difficulty', () => {
     );
   });
 
-  it('Fridays and Saturdays are hard, with a margin of 3 to 5', () => {
+  it('Fridays and Saturdays are hard: the cheapest crossing leaves 8 to 13 water', () => {
     let hard = 0;
     for (let day = 2; day <= 200; day++) {
       const wd = new Date(
@@ -165,7 +166,10 @@ describe('difficulty', () => {
       const m = generateMap(day);
       const margin =
         START_WATER - cheapestCrossing(m.tiles, m.camp, m.oasis).cost;
-      assert.ok(margin >= 3 && margin <= 6, `hard day ${day} margin ${margin}`);
+      assert.ok(
+        margin >= 8 && margin <= 13,
+        `hard day ${day} margin ${margin}`
+      );
     }
     assert.ok(hard > 20);
   });
@@ -252,14 +256,30 @@ describe('applyMove', () => {
 });
 
 describe('fog and hints', () => {
-  it('the oasis stays hidden until the caravan is next to it', () => {
+  it('the oasis stays hidden until the caravan is 2 tiles away, then it is remembered', () => {
     const map = testMap();
     const far = walk(map, repeat('up', 5));
     assert.ok(!visibleTiles(map, far).includes(map.oasis));
-    const two = walk(map, repeat('up', 12));
-    assert.ok(!visibleTiles(map, two).includes(map.oasis));
-    const next = walk(map, repeat('up', 13));
-    assert.ok(visibleTiles(map, next).includes(map.oasis));
+    const three = walk(map, repeat('up', 11)); // 3 tiles away
+    assert.ok(!visibleTiles(map, three).includes(map.oasis));
+    const two = walk(map, repeat('up', 12)); // 2 tiles away
+    assert.ok(visibleTiles(map, two).includes(map.oasis));
+    const back = walk(map, [...repeat('up', 12), ...repeat('down', 4)]);
+    assert.ok(visibleTiles(map, back).includes(map.oasis));
+  });
+
+  it('a lost caravan 1 or 2 steps from the oasis is told so', () => {
+    const map = testMap();
+    const at = (rowsFromOasis: number): Run => ({
+      ...newRun(map),
+      status: 'dead',
+      pos: toIndex(rowsFromOasis, MID),
+    });
+    assert.equal(closeCallSteps(map, at(1)), 1);
+    assert.equal(closeCallSteps(map, at(2)), 2);
+    assert.equal(closeCallSteps(map, at(3)), null);
+    assert.equal(closeCallSteps(map, { ...at(1), status: 'walking' }), null);
+    assert.equal(closeCallSteps(map, { ...at(2), status: 'won' }), null);
   });
 
   it('you see the eight tiles around the caravan and remember them', () => {

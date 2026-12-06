@@ -22,7 +22,7 @@ export default defineConfig([
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['src/shared/**/*.{ts,tsx,mjs,cjs,js}'],
-    ignores: ['src/**/*.test.ts'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.sim.ts'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.browser,
@@ -34,7 +34,7 @@ export default defineConfig([
   },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['src/**/*.test.ts'],
+    files: ['src/**/*.test.ts', 'src/**/*.sim.ts'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.node,
@@ -93,7 +93,7 @@ export default defineConfig([
   },
   {
     // node:test's describe/it return promises the runner tracks itself.
-    files: ['src/**/*.test.ts'],
+    files: ['src/**/*.test.ts', 'src/**/*.sim.ts'],
     rules: { '@typescript-eslint/no-floating-promises': 'off' },
   },
 ]);

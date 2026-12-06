@@ -4,7 +4,6 @@ import type {
   ChooseResponse,
   CommentResponse,
   SignResponse,
-  JoinResponse,
   ErrorResponse,
   GameResponse,
   MoveResponse,
@@ -230,19 +229,6 @@ api.post('/comment', async (c) => {
     // Let the player try again if Reddit refused the comment.
     if (claimed) await unmarkCommented(claimed.day, claimed.userId);
     return c.json<ErrorResponse>(fail('Could not post the comment'), 500);
-  }
-});
-
-/** One tap to join the subreddit (needs the SUBSCRIBE_TO_SUBREDDIT permission). */
-api.post('/join', async (c) => {
-  try {
-    const player = await getPlayer();
-    if (!player) return c.json<ErrorResponse>(fail('Log in to play'), 401);
-    await reddit.subscribeToCurrentSubreddit();
-    return c.json<JoinResponse>({ type: 'join', joined: true });
-  } catch (error) {
-    console.error('API join error:', error);
-    return c.json<ErrorResponse>(fail('Could not join'), 500);
   }
 });
 

@@ -251,17 +251,48 @@ type TierRules = {
   maxCost: number;
   /** Share of tiles that are dunes. */
   dunes: number;
+  /** The oasis is at least this many tiles from every edge of the map. */
+  minEdge: number;
 };
 
 /**
- * Water margin = START_WATER - maxCost before any well: easy 9+, normal 6+, hard 3+.
- * The margin pays for wandering while the oasis is hidden, and for encounters.
+ * Tuned with simulated players (see CLAUDE.md): a hidden oasis is hard to find, so even the
+ * easy days put it close. Win rates of a clever and a careless simulated player:
+ * easy about 94% / 60%, normal about 68% / 35%, hard about 57% / 21%.
+ * The water margin (START_WATER - maxCost) is 13 / 11 / 8 before any well.
  */
 export const TIER_RULES: Record<Tier, TierRules> = {
-  easy: { minDist: 12, maxDist: 14, minCost: 12, maxCost: 15, dunes: 0.16 },
-  normal: { minDist: 14, maxDist: 17, minCost: 15, maxCost: 18, dunes: 0.24 },
-  hard: { minDist: 16, maxDist: 20, minCost: 18, maxCost: 21, dunes: 0.3 },
+  easy: {
+    minDist: 6,
+    maxDist: 8,
+    minCost: 6,
+    maxCost: 11,
+    dunes: 0.12,
+    minEdge: 2,
+  },
+  normal: {
+    minDist: 9,
+    maxDist: 11,
+    minCost: 9,
+    maxCost: 13,
+    dunes: 0.2,
+    minEdge: 1,
+  },
+  hard: {
+    minDist: 11,
+    maxDist: 13,
+    minCost: 11,
+    maxCost: 16,
+    dunes: 0.24,
+    minEdge: 0,
+  },
 };
+
+/** The rules for one day. Day #1 is the tutorial: even closer, and away from the edges. */
+export const rulesForDay = (day: number): TierRules =>
+  day === 1
+    ? { ...TIER_RULES.easy, minDist: 6, maxDist: 7, minEdge: 3 }
+    : TIER_RULES[tierForDay(day)];
 
 const MONTHS = [
   'Jan',
@@ -309,7 +340,15 @@ const buildCandidate = (
   const farEnough: number[] = [];
   for (let i = 0; i < TILE_COUNT; i++) {
     const d = manhattan(camp, i);
-    if (d >= rules.minDist && d <= rules.maxDist) farEnough.push(i);
+    const edge = Math.min(
+      rowOf(i),
+      colOf(i),
+      GRID - 1 - rowOf(i),
+      GRID - 1 - colOf(i)
+    );
+    if (d >= rules.minDist && d <= rules.maxDist && edge >= rules.minEdge) {
+      farEnough.push(i);
+    }
   }
   if (farEnough.length === 0) return null;
   const oasis = farEnough[randInt(rng, farEnough.length)] ?? camp;
@@ -356,7 +395,7 @@ const buildCandidate = (
 // ---------- encounters ----------
 
 const ENCOUNTER_COUNTS: Record<Tier, Record<EncounterKind, number>> = {
-  easy: { thieves: 2, storm: 1, tent: 2, mirage: 1, scorpion: 1, ruins: 1 },
+  easy: { thieves: 1, storm: 1, tent: 3, mirage: 1, scorpion: 1, ruins: 1 },
   normal: { thieves: 3, storm: 2, tent: 2, mirage: 1, scorpion: 2, ruins: 1 },
   hard: { thieves: 4, storm: 2, tent: 1, mirage: 2, scorpion: 2, ruins: 1 },
 };
@@ -478,7 +517,7 @@ export const generateMap = (day: number): DayMap => {
   const cached = cache.get(day);
   if (cached) return cached;
   const tier = tierForDay(day);
-  const rules = TIER_RULES[tier];
+  const rules = rulesForDay(day);
   let found: DayMap | null = null;
   for (let attempt = 0; attempt < 6000 && !found; attempt++) {
     const map = buildCandidate(day, attempt, rules);
@@ -715,16 +754,30 @@ export const surround = (i: number): number[] => {
   return out;
 };
 
+/** The oasis shows up once the caravan has been this close to it (counting diagonals). */
+export const OASIS_SIGHT = 2;
+
+/** "So close!": a death this many steps (or fewer) from the oasis gets a special message. */
+export const CLOSE_CALL_STEPS = 2;
+
 /**
- * Tiles the player has seen: everything within one tile of where the caravan has been.
- * The oasis only shows up once the caravan is next to it.
+ * Tiles the player has seen: everything within one tile of where the caravan has been,
+ * and the oasis itself once the caravan has been within OASIS_SIGHT tiles of it.
  */
-export const visibleTiles = (_map: DayMap, run: Run): number[] => {
+export const visibleTiles = (map: DayMap, run: Run): number[] => {
   const seen = new Set<number>();
   for (const tile of run.path) {
     for (const t of surround(tile)) seen.add(t);
+    if (chebyshev(tile, map.oasis) <= OASIS_SIGHT) seen.add(map.oasis);
   }
   return [...seen].sort((a, b) => a - b);
+};
+
+/** How many steps from the oasis a lost caravan was, if it was close enough to say so. */
+export const closeCallSteps = (map: DayMap, run: Run): number | null => {
+  if (run.status !== 'dead') return null;
+  const d = manhattanOf(run.pos, map.oasis);
+  return d >= 1 && d <= CLOSE_CALL_STEPS ? d : null;
 };
 
 // ---------- the guide's hints ----------

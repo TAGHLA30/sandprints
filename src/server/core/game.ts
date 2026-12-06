@@ -16,6 +16,7 @@ import {
   SIGN_SIGHT,
   bearingDegrees,
   chebyshev,
+  closeCallSteps,
   choiceOps,
   compass8,
   generateMap,
@@ -46,7 +47,7 @@ import type {
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** Bump the prefix when the rules change so old data cannot mix with new runs. */
-const V = 's6';
+const V = 's7';
 
 const key = {
   run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
@@ -413,6 +414,7 @@ export const buildResult = async (
     routePct,
     steps: pathKinds(map, run),
     share: shareText(map, run, routePct),
+    closeCall: closeCallSteps(map, run),
   };
 };
 
