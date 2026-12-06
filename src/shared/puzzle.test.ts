@@ -14,6 +14,7 @@ import {
   STORM_PUSH,
   CAMEL_COUNT,
   CAMEL_WATER,
+  MANUSCRIPT_STEPS,
   applyChoice,
   bearingDegrees,
   applyMove,
@@ -636,10 +637,21 @@ describe('ancient ruins', () => {
 
   it('give the Chinguetti manuscript, no choice and no cost', () => {
     const run = stood(map(), repeat('up', 3));
-    assert.equal(run.manuscript, true);
+    assert.equal(run.manuscript, MANUSCRIPT_STEPS);
     assert.equal(run.pending, null);
     assert.equal(run.water, START_WATER - 3);
-    assert.equal(stood(testMap(), repeat('up', 3)).manuscript, false);
+    assert.equal(stood(testMap(), repeat('up', 3)).manuscript, 0);
+  });
+
+  it('the compass fades after 10 steps', () => {
+    const m = map();
+    let run = stood(m, repeat('up', 3));
+    const lefts: number[] = [];
+    for (let i = 0; i < MANUSCRIPT_STEPS + 1; i++) {
+      run = walk2(m, run, [i % 2 === 0 ? 'left' : 'right']);
+      lefts.push(run.manuscript);
+    }
+    assert.deepEqual(lefts, [9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 0]);
   });
 
   it('the manuscript direction is exact degrees (0 = north, clockwise)', () => {

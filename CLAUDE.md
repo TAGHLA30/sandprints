@@ -44,9 +44,11 @@ community encounter stats and travelers' signs.
     fill only up to the smaller max. No camels left = the caravan dies. The top bar shows
     the camels as 3 icons (lost ones dim) and the water bar is scaled to the full caravan,
     with a hatched part for lost capacity.
-  - **Ancient ruins** (Part 3): no choice. A Chinguetti manuscript (`run.manuscript`) shows
-    the exact direction to the oasis for the rest of the trip: a compass in the top bar
-    that turns as you walk (`bearingDegrees`, sent by the server as `manuscript.bearing`).
+  - **Ancient ruins** (Part 3): no choice. A Chinguetti manuscript (`run.manuscript` = steps
+    left) shows the exact direction to the oasis for **10 steps** (`MANUSCRIPT_STEPS`), then
+    it fades: a compass in the top bar that turns as you walk, gets fainter in the last
+    steps and shows the steps left (`bearingDegrees`, sent as `manuscript.bearing` and
+    `manuscript.stepsLeft`). Storm pushes do not use up steps.
   - Mirage: arriving shows it was fake (dry cracked ground). No win, no extra cost.
   - While a choice card is open (`run.pending`) the caravan cannot move. Settle it with
     `POST /api/choose` (`applyChoice`). Met encounters are in `run.done`.
@@ -121,7 +123,7 @@ community encounter stats and travelers' signs.
   it owns the map and each run, and the client never receives hidden tiles.
 - `src/server/core/post.ts`: creates the daily post "Sandprints #N".
 
-## Redis keys (`d` = day number; all keys start with `s4:`, bump it when rules change)
+## Redis keys (`d` = day number; all keys start with `s5:`, bump it when rules change)
 
 | Key                  | Type                                         | Meaning                                        |
 | -------------------- | -------------------------------------------- | ---------------------------------------------- |

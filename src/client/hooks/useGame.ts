@@ -11,6 +11,7 @@ import type {
 import {
   CAMEL_WATER,
   COMPASS_TEXT,
+  MANUSCRIPT_STEPS,
   THIEVES_PAY,
   THIEVES_STEAL,
   TEA_GAIN,
@@ -41,7 +42,7 @@ const MOVE_NOTES: Record<MoveEvent, Say> = {
     icon: 'scorpion',
   },
   ruins: {
-    text: 'Ancient ruins! A manuscript shows the way',
+    text: `Ancient ruins! The manuscript shows the way for ${MANUSCRIPT_STEPS} steps`,
     icon: 'ruins',
   },
   won: null,
@@ -86,6 +87,7 @@ export const useGame = () => {
   const [note, setNote] = useState<Note | null>(null);
   const busyRef = useRef(false);
   const noteId = useRef(0);
+  const manuscriptLeft = useRef(0);
 
   useEffect(() => {
     const load = async () => {
@@ -125,7 +127,17 @@ export const useGame = () => {
       const data: MoveResponse = await res.json();
       setGame(data.game);
       const say = MOVE_NOTES[data.event];
+      const left = data.game.manuscript?.stepsLeft ?? 0;
+      const faded = manuscriptLeft.current > 0 && left === 0;
+      manuscriptLeft.current = left;
       if (say) setNote({ ...say, id: ++noteId.current });
+      else if (faded) {
+        setNote({
+          text: 'The manuscript has faded...',
+          icon: 'ruins',
+          id: ++noteId.current,
+        });
+      }
     } catch (err) {
       console.error('Move failed', err);
       setNote({

@@ -34,6 +34,8 @@ export type Compass8 = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 export const THIEVES_PAY = 3;
 export const THIEVES_STEAL = 5;
 export const TEA_GAIN = 2;
+/** The manuscript's compass works for this many steps, then it fades. */
+export const MANUSCRIPT_STEPS = 10;
 /** The caravan is pushed this many tiles by a sandstorm. */
 export const STORM_PUSH = 2;
 
@@ -73,8 +75,8 @@ export type Run = {
   erased: number[];
   /** What the nomad's tea told you: the direction of the oasis at that moment. */
   nomad: Compass8 | null;
-  /** Found a Chinguetti manuscript: the exact direction to the oasis, for the rest of the trip. */
-  manuscript: boolean;
+  /** Steps left on the Chinguetti manuscript's exact compass (0 = none or faded). */
+  manuscript: number;
   status: RunStatus;
 };
 
@@ -522,7 +524,7 @@ export const newRun = (map: DayMap): Run => ({
   done: [],
   erased: [],
   nomad: null,
-  manuscript: false,
+  manuscript: 0,
   status: 'walking',
 });
 
@@ -548,6 +550,7 @@ export const applyMove = (
     ...run,
     pos: next,
     steps: run.steps + 1,
+    manuscript: Math.max(0, run.manuscript - 1),
     water: run.water - stepCost(terrain),
     path: [...run.path, next],
     wellsVisited: [...run.wellsVisited],
@@ -602,8 +605,8 @@ export const applyMove = (
         event = 'died';
       }
     } else if (found.kind === 'ruins') {
-      // An ancient Chinguetti manuscript: the exact way to the oasis.
-      moved.manuscript = true;
+      // An ancient Chinguetti manuscript: the exact way to the oasis, for a while.
+      moved.manuscript = MANUSCRIPT_STEPS;
       event = 'ruins';
     } else {
       // Sandstorm (irifi): erase the footprints so far and blow the caravan along.

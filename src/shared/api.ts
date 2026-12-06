@@ -105,8 +105,8 @@ export type GameResponse = {
   deaths: number[];
   /** Tents and ruins next to you, mirages (they glow from afar), and encounters already met. */
   encounters: EncounterView[];
-  /** With the Chinguetti manuscript: the exact direction to the oasis, from where you stand now. */
-  manuscript: { bearing: number } | null;
+  /** With the Chinguetti manuscript: the exact direction to the oasis, for a few steps. */
+  manuscript: { bearing: number; stepsLeft: number } | null;
   /** All wells are visible from afar. Dry % comes from earlier players. */
   wells: WellStat[];
   /** The subreddit this post lives in (for the join prompt). */

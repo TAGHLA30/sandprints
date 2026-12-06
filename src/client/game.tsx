@@ -137,11 +137,18 @@ const TopBar = ({ game }: { game: GameResponse }) => {
         <div className="flex items-center gap-3 text-[#f2c36b]">
           {game.manuscript ? (
             <span
-              className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-1.5 pr-0.5"
-              title="The Chinguetti manuscript points to the oasis"
+              className="flex items-center gap-1 rounded-full bg-[#0b1230]/80 py-0.5 pl-1.5 pr-1.5 transition-opacity duration-500"
+              style={{
+                // The manuscript fades in its last steps.
+                opacity: Math.min(1, 0.25 + game.manuscript.stepsLeft / 4),
+              }}
+              title="The Chinguetti manuscript points to the oasis for a few more steps"
             >
               <ManuscriptIcon size={24} />
               <CompassIcon degrees={game.manuscript.bearing} size={34} />
+              <span className="text-sm font-extrabold text-[#fff1cf]">
+                {game.manuscript.stepsLeft}
+              </span>
             </span>
           ) : (
             run.nomad && (

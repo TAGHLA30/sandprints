@@ -32,7 +32,7 @@ import type {
 const KEEP_SECONDS = 30 * 24 * 60 * 60;
 
 /** Bump the prefix when the rules change so old data cannot mix with new runs. */
-const V = 's4';
+const V = 's5';
 
 const key = {
   run: (day: number, userId: string) => `${V}:d:${day}:run:${userId}`,
@@ -143,7 +143,7 @@ const parseRun = (raw: string | undefined): Run | null => {
       isNumberArray(erased) &&
       isPending(pending) &&
       isNomad(nomad) &&
-      typeof manuscript === 'boolean' &&
+      typeof manuscript === 'number' &&
       isStatus(status)
     ) {
       return {
@@ -363,9 +363,13 @@ export const buildGame = async (
     footprints: toCounts(steps),
     deaths: toCounts(deaths),
     encounters,
-    manuscript: run.manuscript
-      ? { bearing: bearingDegrees(run.pos, map.oasis) }
-      : null,
+    manuscript:
+      run.manuscript > 0
+        ? {
+            bearing: bearingDegrees(run.pos, map.oasis),
+            stepsLeft: run.manuscript,
+          }
+        : null,
     wells,
     subreddit: context.subredditName ?? '',
     community,
